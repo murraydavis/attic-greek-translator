@@ -136,7 +136,7 @@ Return a JSON object with exactly five string fields:
 - "atticGreek": Accurate polytonic Attic Greek with full proper breathing marks, accents (acute, grave, circumflex), iota subscripts, and Greek punctuation (; for question mark, · for raised dot).
 - "phonetic": A clear, easy-to-read English phonetic pronunciation guide broken into syllables with hyphens and the stressed syllable in UPPERCASE (e.g., "HEN OI-da HO-tee oo-DEN OI-da."). Use classical Attic pronunciation conventions.
 - "translation": A natural, accurate English translation of the word, phrase, or sentence.
-- "parsing": Concise, compact word-by-word morphological parsing (one bullet line per word, NO markdown tables. When the input contains multiple sentences, separate each sentence’s block of parsed words with a blank line (\n\n)). For each inflected word give: "• [Greek form] — [part of speech], [gender/case/number or tense/voice/mood/person/number] of [dictionary lemma] (\"[contextual gloss]\")". For uninflected particles/prepositions/conjunctions give: "• [Greek form] — [part of speech] (\"[gloss]\")".`;
+- "parsing": An array of sentences, where each element is an array of concise word-by-word morphological gloss strings (one string per word, NO markdown tables). Each word string must follow: "• [Greek form] — [part of speech], [gender/case/number or tense/voice/mood/person/number] of [dictionary lemma] (\"[contextual gloss]\")" or for uninflected words: "• [Greek form] — [part of speech] (\"[gloss]\")". Group each sentence into its own inner array so sentences are clearly separated.`;
 
     try {
       const response = await fetch(
@@ -164,7 +164,7 @@ Return a JSON object with exactly five string fields:
                   atticGreek: { type: "STRING" },
                   phonetic: { type: "STRING" },
                   translation: { type: "STRING" },
-                  parsing: { type: "STRING" }
+                  parsing: { type: "ARRAY", items: { type: "ARRAY", items: { type: "STRING" } } }
                 },
                 required: ["latinizedGreek", "atticGreek", "phonetic", "translation", "parsing"]
               }
@@ -195,7 +195,7 @@ Return a JSON object with exactly five string fields:
       setAtticGreek(parsed.atticGreek || "");
       setPhonetic(parsed.phonetic || "");
       setTranslation(parsed.translation || "");
-      setParsing(parsed.parsing || "");
+      setParsing(Array.isArray(parsed.parsing) ? parsed.parsing.map(s => Array.isArray(s) ? s.join("\n") : s).join("\n\n") : (parsed.parsing || ""));
       toast("Translated & parsed with Gemini");
     } catch (err) {
       toast("Request failed: " + (err?.message || "Network error"));
