@@ -11,6 +11,8 @@ const INITIAL_ENTRIES = [
     atticGreek: "Γνῶθι σεαυτὸν καὶ μηδὲν ἄγαν.",
     phonetic: "GNOH-thee seh-ow-TON kai may-DEN AH-gahn.",
     translation: "Know thyself and nothing in excess.",
+    parsing:
+      '• Γνῶθι — verb, 2nd sg. aorist active imperative of γιγνώσκω ("know!")\n• σεαυτόν — reflexive pronoun, masc. acc. sg. of σεαυτοῦ ("yourself")\n• καί — coordinating conjunction ("and")\n• μηδέν — adverbial acc. neut. sg. of μηδείς ("nothing, not at all")\n• ἄγαν — adverb ("in excess, too much")',
     updatedAt: "2026-12-29T12:00:00.000Z"
   }
 ];
@@ -48,6 +50,7 @@ export default function App() {
   const [atticGreek, setAtticGreek] = useState(INITIAL_ENTRIES[0].atticGreek);
   const [phonetic, setPhonetic] = useState(INITIAL_ENTRIES[0].phonetic);
   const [translation, setTranslation] = useState(INITIAL_ENTRIES[0].translation);
+  const [parsing, setParsing] = useState(INITIAL_ENTRIES[0].parsing);
 
   const [loading, setLoading] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -116,7 +119,6 @@ export default function App() {
     setLoading(true);
     setStatusMsg("");
 
-    // Clear stale downstream outputs immediately so the user sees fresh results arrive
     if (sourceField === "latinized") {
       setAtticGreek("");
     } else {
@@ -124,15 +126,17 @@ export default function App() {
     }
     setPhonetic("");
     setTranslation("");
+    setParsing("");
 
     const systemPrompt = `You are an expert Classical Attic Greek philologist and translator.
 The user will provide EITHER Latinized/transliterated Ancient Greek OR Ancient Greek script (polytonic or monotonic).
 
-Return a JSON object with exactly four string fields:
-- "latinizedGreek": Standard scholarly Latinized transliteration of the Attic Greek with macrons on long vowels (ē, ō, ā, ī, ū), acute/grave/circumflex accents, diaereses, and rough breathing marked with "h" (e.g., "Hèn oîda hóti oudèn oîda." or "Gnôthi seautón kaì mēdèn ágan.").
+Return a JSON object with exactly five string fields:
+- "latinizedGreek": Standard scholarly Latinized transliteration of the Attic Greek with macrons on long vowels (ē, ō, ā, ī, ū), acute/grave/circumflex accents, diaereses, and rough breathing marked with "h".
 - "atticGreek": Accurate polytonic Attic Greek with full proper breathing marks, accents (acute, grave, circumflex), iota subscripts, and Greek punctuation (; for question mark, · for raised dot).
-- "phonetic": A clear, easy-to-read English phonetic pronunciation guide broken into syllables with hyphens and the stressed syllable in UPPERCASE (e.g., "HEN OI-da HO-tee oo-DEN OI-da."). Use classical Attic pronunciation conventions (e.g., η = "ay", ω = "oh", οι = "oi", ου = "oo", φ = "ph", θ = "th", χ = "kh").
-- "translation": A natural, accurate English translation of the word, phrase, or sentence.`;
+- "phonetic": A clear, easy-to-read English phonetic pronunciation guide broken into syllables with hyphens and the stressed syllable in UPPERCASE (e.g., "HEN OI-da HO-tee oo-DEN OI-da."). Use classical Attic pronunciation conventions.
+- "translation": A natural, accurate English translation of the word, phrase, or sentence.
+- "parsing": Concise, compact word-by-word morphological parsing (one bullet line per word, NO markdown tables). For each inflected word give: "• [Greek form] — [part of speech], [gender/case/number or tense/voice/mood/person/number] of [dictionary lemma] (\"[contextual gloss]\")". For uninflected particles/prepositions/conjunctions give: "• [Greek form] — [part of speech] (\"[gloss]\")".`;
 
     try {
       const response = await fetch(
@@ -159,9 +163,10 @@ Return a JSON object with exactly four string fields:
                   latinizedGreek: { type: "STRING" },
                   atticGreek: { type: "STRING" },
                   phonetic: { type: "STRING" },
-                  translation: { type: "STRING" }
+                  translation: { type: "STRING" },
+                  parsing: { type: "STRING" }
                 },
-                required: ["latinizedGreek", "atticGreek", "phonetic", "translation"]
+                required: ["latinizedGreek", "atticGreek", "phonetic", "translation", "parsing"]
               }
             }
           })
@@ -190,7 +195,8 @@ Return a JSON object with exactly four string fields:
       setAtticGreek(parsed.atticGreek || "");
       setPhonetic(parsed.phonetic || "");
       setTranslation(parsed.translation || "");
-      toast("Translated with Gemini");
+      setParsing(parsed.parsing || "");
+      toast("Translated & parsed with Gemini");
     } catch (err) {
       toast("Request failed: " + (err?.message || "Network error"));
     } finally {
@@ -205,6 +211,7 @@ Return a JSON object with exactly four string fields:
     setAtticGreek("");
     setPhonetic("");
     setTranslation("");
+    setParsing("");
     toast("New entry ready");
   }
 
@@ -219,7 +226,7 @@ Return a JSON object with exactly four string fields:
       setEntries((prev) =>
         prev.map((e) =>
           e.id === activeId
-            ? { ...e, latinizedGreek, atticGreek, phonetic, translation, updatedAt: now }
+            ? { ...e, latinizedGreek, atticGreek, phonetic, translation, parsing, updatedAt: now }
             : e
         )
       );
@@ -227,7 +234,7 @@ Return a JSON object with exactly four string fields:
     } else {
       const id = "entry-" + Date.now();
       setEntries((prev) => [
-        { id, latinizedGreek, atticGreek, phonetic, translation, updatedAt: now },
+        { id, latinizedGreek, atticGreek, phonetic, translation, parsing, updatedAt: now },
         ...prev
       ]);
       setActiveId(id);
@@ -242,6 +249,7 @@ Return a JSON object with exactly four string fields:
     setAtticGreek(entry.atticGreek || "");
     setPhonetic(entry.phonetic || "");
     setTranslation(entry.translation || "");
+    setParsing(entry.parsing || "");
     setDrawerOpen(false);
     toast("Loaded entry");
   }
@@ -313,7 +321,7 @@ Return a JSON object with exactly four string fields:
             <div>
               <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>Attic Greek Translator</h1>
               <div style={{ fontSize: 13, color: pal.mut }}>
-                Bidirectional Latinized &amp; Polytonic Attic Greek • Phonetics &amp; Translation
+                Bidirectional Latinized &amp; Polytonic Attic Greek • Phonetics, Translation &amp; Parsing
               </div>
             </div>
           </div>
@@ -462,7 +470,7 @@ Return a JSON object with exactly four string fields:
           </div>
         )}
 
-        {/* Top Row: Two Bidirectional Editable Input/Output Boxes */}
+        {/* Top Row: Two Bidirectional Editable Boxes */}
         <div
           style={{
             display: "grid",
@@ -471,7 +479,7 @@ Return a JSON object with exactly four string fields:
             marginBottom: 14
           }}
         >
-          {/* 1. Latinized Greek (Editable) */}
+          {/* 1. Latinized Greek */}
           <section
             style={{
               backgroundColor: pal.card,
@@ -488,9 +496,7 @@ Return a JSON object with exactly four string fields:
                 marginBottom: 8
               }}
             >
-              <span style={{ fontSize: 12, fontWeight: 700, color: pal.mut }}>
-                LATINIZED GREEK
-              </span>
+              <span style={{ fontSize: 12, fontWeight: 700, color: pal.mut }}>LATINIZED GREEK</span>
               <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <span style={{ fontSize: 11, color: pal.mut }}>{latinizedGreek.length} chars</span>
                 {latinizedGreek && (
@@ -500,7 +506,6 @@ Return a JSON object with exactly four string fields:
                       setLatinizedGreek("");
                       setLastEdited("attic");
                     }}
-                    title="Clear Latinized Greek"
                     style={{
                       padding: "4px 8px",
                       borderRadius: 8,
@@ -552,7 +557,7 @@ Return a JSON object with exactly four string fields:
                 }
               }}
               rows={5}
-              placeholder="Type or paste Latinized Greek (e.g., Ho bios brachus, he de techne makra.)..."
+              placeholder="Type or paste Latinized Greek..."
               style={{
                 width: "100%",
                 resize: "vertical",
@@ -567,7 +572,7 @@ Return a JSON object with exactly four string fields:
             />
           </section>
 
-          {/* 2. Polytonic Attic Greek (Editable) */}
+          {/* 2. Polytonic Attic Greek */}
           <section
             style={{
               backgroundColor: pal.card,
@@ -584,9 +589,7 @@ Return a JSON object with exactly four string fields:
                 marginBottom: 8
               }}
             >
-              <span style={{ fontSize: 12, fontWeight: 700, color: pal.mut }}>
-                POLYTONIC ATTIC GREEK
-              </span>
+              <span style={{ fontSize: 12, fontWeight: 700, color: pal.mut }}>POLYTONIC ATTIC GREEK</span>
               <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <span style={{ fontSize: 11, color: pal.mut }}>{atticGreek.length} chars</span>
                 {atticGreek && (
@@ -596,7 +599,6 @@ Return a JSON object with exactly four string fields:
                       setAtticGreek("");
                       setLastEdited("latinized");
                     }}
-                    title="Clear Attic Greek"
                     style={{
                       padding: "4px 8px",
                       borderRadius: 8,
@@ -648,7 +650,7 @@ Return a JSON object with exactly four string fields:
                 }
               }}
               rows={5}
-              placeholder="Type or paste Ancient Greek (e.g., Ὁ ἀνεξέταστος βίος οὐ βιωτὸς ἀνθρώπῳ.)..."
+              placeholder="Type or paste Ancient Greek..."
               style={{
                 width: "100%",
                 resize: "vertical",
@@ -703,12 +705,13 @@ Return a JSON object with exactly four string fields:
           </button>
         </div>
 
-        {/* Bottom Row: Phonetic Equivalent & English Translation */}
+        {/* Middle Row: Phonetic Equivalent & English Translation */}
         <div
           style={{
             display: "grid",
             gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
-            gap: 14
+            gap: 14,
+            marginBottom: 14
           }}
         >
           {/* 3. English Phonetic Equivalent */}
@@ -819,6 +822,61 @@ Return a JSON object with exactly four string fields:
             </div>
           </section>
         </div>
+
+        {/* Bottom Full-Width Card: Simple Parsing */}
+        <section
+          style={{
+            backgroundColor: pal.card,
+            border: "1px solid " + pal.line,
+            borderRadius: 16,
+            padding: 16
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              marginBottom: 8
+            }}
+          >
+            <span style={{ fontSize: 12, fontWeight: 700, color: pal.mut }}>
+              SIMPLE PARSING (WORD-BY-WORD)
+            </span>
+            <button
+              type="button"
+              onClick={() => handleCopy(parsing, "parsing")}
+              style={{
+                padding: "4px 10px",
+                borderRadius: 8,
+                border: "1px solid " + pal.line,
+                backgroundColor: pal.sub,
+                color: pal.fg,
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: "pointer"
+              }}
+            >
+              {copiedField === "parsing" ? "Copied!" : "Copy"}
+            </button>
+          </div>
+          <div
+            style={{
+              minHeight: 60,
+              fontSize: 15,
+              lineHeight: 1.75,
+              color: pal.fg,
+              whiteSpace: "pre-wrap",
+              wordBreak: "break-word"
+            }}
+          >
+            {parsing || (
+              <span style={{ color: pal.mut, fontSize: 14 }}>
+                Compact word-by-word morphological parsing appears here...
+              </span>
+            )}
+          </div>
+        </section>
 
         {/* Saved Entries Drawer */}
         {drawerOpen && (
