@@ -3,6 +3,8 @@ import React, { useEffect, useRef, useState } from "react";
 const STORAGE_KEY = "attic_greek_api_entries_v2";
 const API_KEY_STORAGE = "gemini_api_key_local_v1";
 const LEGACY_KEY_STORAGE = "gemini_api_key_v1";
+const SYNC_URL_STORAGE = "language_sync_url_v1";
+const SYNC_TOKEN_STORAGE = "language_sync_token_v1";
 const MODEL_NAME = "gemini-3.5-flash-lite";
 
 const INITIAL_ENTRIES = [
@@ -66,7 +68,21 @@ export default function App() {
       return "";
     }
   });
-  const [showKeyInput, setShowKeyInput] = useState(() => {
+  const [syncUrl, setSyncUrl] = useState(() => {
+    try {
+      return localStorage.getItem(SYNC_URL_STORAGE) || "";
+    } catch {
+      return "";
+    }
+  });
+  const [syncToken, setSyncToken] = useState(() => {
+    try {
+      return localStorage.getItem(SYNC_TOKEN_STORAGE) || "";
+    } catch {
+      return "";
+    }
+  });
+  const [showSettings, setShowSettings] = useState(() => {
     try {
       return !(localStorage.getItem(API_KEY_STORAGE) || localStorage.getItem(LEGACY_KEY_STORAGE));
     } catch {
@@ -93,6 +109,7 @@ export default function App() {
   const [parsing, setParsing] = useState(INITIAL_ENTRIES[0].parsing);
 
   const [loading, setLoading] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [copiedField, setCopiedField] = useState("");
   const [statusMsg, setStatusMsg] = useState("");
@@ -106,6 +123,13 @@ export default function App() {
     } catch {}
   }, [entries]);
 
+  useEffect(() => {
+    if (syncUrl.trim() && syncToken.trim()) {
+      syncWithCloud("sync", entries, null, true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   function handleApiKeyChange(val) {
     setApiKey(val);
     try {
@@ -115,9 +139,57 @@ export default function App() {
     } catch {}
   }
 
+  function handleSyncUrlChange(val) {
+    setSyncUrl(val);
+    try {
+      localStorage.setItem(SYNC_URL_STORAGE, val.trim());
+    } catch {}
+  }
+
+  function handleSyncTokenChange(val) {
+    setSyncToken(val);
+    try {
+      localStorage.setItem(SYNC_TOKEN_STORAGE, val.trim());
+    } catch {}
+  }
+
   function toast(m) {
     setStatusMsg(m);
-    setTimeout(() => setStatusMsg((cur) => (cur === m ? "" : cur)), 3000);
+    setTimeout(() => setStatusMsg((cur) => (cur === m ? "" : cur)), 3200);
+  }
+
+  async function syncWithCloud(action = "sync", localList = entries, deleteId = null, silent = false) {
+    const url = syncUrl.trim();
+    const token = syncToken.trim();
+    if (!url || !token) return;
+
+    setSyncing(true);
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({
+          token,
+          app: "attic",
+          action,
+          entries: localList,
+          id: deleteId
+        })
+      });
+      const data = await res.json();
+      if (!data.ok) {
+        if (!silent) toast("Sync error: " + (data.error || "Unknown error"));
+        return;
+      }
+      if (Array.isArray(data.entries)) {
+        setEntries(data.entries);
+        if (!silent) toast(`Synced (${data.entries.length} entries)`);
+      }
+    } catch (err) {
+      if (!silent) toast("Sync failed: " + (err?.message || "Network error"));
+    } finally {
+      setSyncing(false);
+    }
   }
 
   async function runAnalyze(rawSource) {
@@ -132,7 +204,7 @@ export default function App() {
 
     const cleanKey = apiKey.trim();
     if (!cleanKey) {
-      setShowKeyInput(true);
+      setShowSettings(true);
       toast("Paste your Gemini API key above first");
       return;
     }
@@ -275,24 +347,27 @@ Return valid JSON with exactly five fields:
       return;
     }
     const now = new Date().toISOString();
+    let updatedList;
 
     if (activeId && entries.some((e) => e.id === activeId)) {
-      setEntries((prev) =>
-        prev.map((e) =>
-          e.id === activeId
-            ? { ...e, inputText: cleanIn, convertedText, phonetic, translation, parsing, updatedAt: now }
-            : e
-        )
+      updatedList = entries.map((e) =>
+        e.id === activeId
+          ? { ...e, inputText: cleanIn, convertedText, phonetic, translation, parsing, updatedAt: now }
+          : e
       );
       toast("Updated entry");
     } else {
       const id = "entry-" + Date.now();
-      setEntries((prev) => [
+      updatedList = [
         { id, inputText: cleanIn, convertedText, phonetic, translation, parsing, updatedAt: now },
-        ...prev
-      ]);
+        ...entries
+      ];
       setActiveId(id);
-      toast("Saved to device");
+      toast("Saved");
+    }
+    setEntries(updatedList);
+    if (syncUrl.trim() && syncToken.trim()) {
+      syncWithCloud("sync", updatedList, null, true);
     }
   }
 
@@ -310,9 +385,13 @@ Return valid JSON with exactly five fields:
 
   function handleDelete(id, e) {
     e.stopPropagation();
-    setEntries((prev) => prev.filter((item) => item.id !== id));
+    const updatedList = entries.filter((item) => item.id !== id);
+    setEntries(updatedList);
     if (activeId === id) setActiveId(null);
     toast("Deleted entry");
+    if (syncUrl.trim() && syncToken.trim()) {
+      syncWithCloud("delete", updatedList, id, true);
+    }
   }
 
   async function handleCopy(text, fieldName) {
@@ -334,6 +413,7 @@ Return valid JSON with exactly five fields:
     ? "INPUT: POLYTONIC ATTIC GREEK"
     : "INPUT: LATINIZED GREEK";
   const convertedLabel = greekMode ? "LATINIZED GREEK" : "POLYTONIC ATTIC GREEK";
+  const syncConfigured = Boolean(syncUrl.trim() && syncToken.trim());
 
   const pal = {
     bg: "#f5f5f7",
@@ -390,20 +470,39 @@ Return valid JSON with exactly five fields:
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
             <button
               type="button"
-              onClick={() => setShowKeyInput((v) => !v)}
+              onClick={() => setShowSettings((v) => !v)}
               style={{
                 padding: "8px 14px",
                 borderRadius: 10,
                 border: "1px solid " + pal.line,
                 backgroundColor: pal.card,
-                color: apiKey ? "#1e7e34" : "#c93b2b",
+                color: apiKey && syncConfigured ? "#1e7e34" : pal.fg,
                 fontWeight: 600,
                 fontSize: 13,
                 cursor: "pointer"
               }}
             >
-              {apiKey ? "API Key ✓" : "Set API Key"}
+              {apiKey ? (syncConfigured ? "Key & Sync ✓" : "Key ✓ / Sync") : "Setup"}
             </button>
+            {syncConfigured && (
+              <button
+                type="button"
+                disabled={syncing}
+                onClick={() => syncWithCloud("sync", entries, null, false)}
+                style={{
+                  padding: "8px 14px",
+                  borderRadius: 10,
+                  border: "1px solid " + pal.line,
+                  backgroundColor: pal.card,
+                  color: pal.fg,
+                  fontWeight: 600,
+                  fontSize: 13,
+                  cursor: syncing ? "wait" : "pointer"
+                }}
+              >
+                {syncing ? "Syncing..." : "Sync"}
+              </button>
+            )}
             <button
               type="button"
               onClick={handleNew}
@@ -455,27 +554,25 @@ Return valid JSON with exactly five fields:
           </div>
         </header>
 
-        {showKeyInput && (
+        {showSettings && (
           <div
             style={{
               backgroundColor: pal.card,
               border: "1px solid " + pal.line,
               borderRadius: 14,
-              padding: "12px 14px",
+              padding: "14px",
               marginBottom: 14,
               display: "flex",
-              flexWrap: "wrap",
-              alignItems: "center",
-              justifyContent: "space-between",
+              flexDirection: "column",
               gap: 10
             }}
           >
-            <div style={{ flex: "1 1 260px" }}>
+            <div>
               <label
                 htmlFor="gemini-key"
                 style={{ display: "block", fontSize: 11, fontWeight: 700, color: pal.mut, marginBottom: 4 }}
               >
-                GEMINI API KEY (SAVED LOCALLY ON THIS DEVICE)
+                GEMINI API KEY (SHARED ACROSS BOTH APPS ON THIS DEVICE)
               </label>
               <input
                 id="gemini-key"
@@ -495,22 +592,96 @@ Return valid JSON with exactly five fields:
                 }}
               />
             </div>
-            <button
-              type="button"
-              onClick={() => setShowKeyInput(false)}
-              style={{
-                padding: "8px 14px",
-                borderRadius: 8,
-                border: "1px solid " + pal.line,
-                backgroundColor: pal.sub,
-                color: pal.fg,
-                fontSize: 13,
-                fontWeight: 600,
-                cursor: "pointer"
-              }}
-            >
-              Done
-            </button>
+
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+              <div style={{ flex: "2 1 260px" }}>
+                <label
+                  htmlFor="sync-url"
+                  style={{ display: "block", fontSize: 11, fontWeight: 700, color: pal.mut, marginBottom: 4 }}
+                >
+                  GOOGLE APPS SCRIPT SYNC URL (OPTIONAL — SYNCS MAC, IPAD &amp; IPHONE)
+                </label>
+                <input
+                  id="sync-url"
+                  type="text"
+                  value={syncUrl}
+                  onChange={(e) => handleSyncUrlChange(e.target.value)}
+                  placeholder="https://script.google.com/macros/s/.../exec"
+                  style={{
+                    width: "100%",
+                    border: "1px solid " + pal.line,
+                    borderRadius: 8,
+                    padding: "7px 10px",
+                    fontSize: 14,
+                    backgroundColor: pal.sub,
+                    color: pal.fg,
+                    outline: "none"
+                  }}
+                />
+              </div>
+              <div style={{ flex: "1 1 160px" }}>
+                <label
+                  htmlFor="sync-token"
+                  style={{ display: "block", fontSize: 11, fontWeight: 700, color: pal.mut, marginBottom: 4 }}
+                >
+                  SYNC PASSPHRASE
+                </label>
+                <input
+                  id="sync-token"
+                  type="password"
+                  value={syncToken}
+                  onChange={(e) => handleSyncTokenChange(e.target.value)}
+                  placeholder="Passphrase"
+                  style={{
+                    width: "100%",
+                    border: "1px solid " + pal.line,
+                    borderRadius: 8,
+                    padding: "7px 10px",
+                    fontSize: 14,
+                    backgroundColor: pal.sub,
+                    color: pal.fg,
+                    outline: "none"
+                  }}
+                />
+              </div>
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+              {syncConfigured && (
+                <button
+                  type="button"
+                  onClick={() => syncWithCloud("sync", entries, null, false)}
+                  style={{
+                    padding: "8px 14px",
+                    borderRadius: 8,
+                    border: "none",
+                    backgroundColor: pal.acc,
+                    color: pal.accFg,
+                    fontSize: 13,
+                    fontWeight: 600,
+                    cursor: "pointer"
+                  }}
+                >
+                  Sync Now
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowSettings(false)}
+                style={{
+                  padding: "8px 14px",
+                  borderRadius: 8,
+                  border: "1px solid " + pal.line,
+                  backgroundColor: pal.sub,
+                  color: pal.fg,
+                  fontSize: 13,
+                  fontWeight: 600,
+                  cursor: "pointer"
+                }}
+              >
+                Done
+              </button>
+            </div>
           </div>
         )}
 
@@ -600,7 +771,7 @@ Return valid JSON with exactly five fields:
           />
         </section>
 
-        {/* 2. Converted Output (Polytonic Attic Greek or Latinized Greek) */}
+        {/* 2. Converted Output */}
         <section
           style={{
             backgroundColor: pal.card,
@@ -787,7 +958,7 @@ Return valid JSON with exactly five fields:
           </div>
         </section>
 
-        {/* 5. Simple Parsing (Word-by-Word) */}
+        {/* 5. Simple Parsing */}
         <section
           style={{
             backgroundColor: pal.card,
