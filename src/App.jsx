@@ -17,6 +17,43 @@ const INITIAL_ENTRIES = [
   }
 ];
 
+
+function formatParsingBySentence(rawParsing, atticText) {
+  const flatLines = Array.isArray(rawParsing)
+    ? rawParsing.flat().map((s) => String(s).trim()).filter(Boolean)
+    : String(rawParsing || "")
+        .split(/\r?\n+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+  if (!flatLines.length) return "";
+
+  const sentences = String(atticText || "")
+    .split(/(?<=[.;!])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (sentences.length <= 1) return flatLines.join("\n");
+
+  const breakAfterIndices = new Set();
+  let runningWords = 0;
+  for (let i = 0; i < sentences.length - 1; i++) {
+    const wordsInSentence = sentences[i]
+      .replace(/[.,·;!?;:"“”‘’()\[\]—–-]/g, " ")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean).length;
+    runningWords += wordsInSentence;
+    if (runningWords > 0 && runningWords < flatLines.length) {
+      breakAfterIndices.add(runningWords - 1);
+    }
+  }
+
+  return flatLines
+    .map((line, idx) => (breakAfterIndices.has(idx) ? line + "\n" : line))
+    .join("\n");
+}
+
 export default function App() {
   const [apiKey, setApiKey] = useState(() => {
     try {
@@ -195,7 +232,7 @@ Return a JSON object with exactly five string fields:
       setAtticGreek(parsed.atticGreek || "");
       setPhonetic(parsed.phonetic || "");
       setTranslation(parsed.translation || "");
-      setParsing(Array.isArray(parsed.parsing) ? parsed.parsing.map(s => Array.isArray(s) ? s.join("\n") : s).join("\n\n") : (parsed.parsing || ""));
+      setParsing(formatParsingBySentence(parsed.parsing, parsed.atticGreek || sourceText));
       toast("Translated & parsed with Gemini");
     } catch (err) {
       toast("Request failed: " + (err?.message || "Network error"));
