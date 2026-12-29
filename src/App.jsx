@@ -1,199 +1,37 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 
-const STORAGE_KEY = "latinized_to_attic_entries_v1";
+const STORAGE_KEY = "attic_greek_api_entries_v1";
+const API_KEY_STORAGE = "gemini_api_key_v1";
+const MODEL_NAME = "gemini-3.5-flash-lite";
 
 const INITIAL_ENTRIES = [
   {
     id: "sample-1",
-    title: "Mē̂nis & Gnôthi Seautón",
-    latinInput: "Mē̂nin aeide, theá, Pēlēïádeō Achilē̂os. Gnôthi seautón kai mḕden ágan.",
-    atticGreek: "Μῆνιν ἄειδε, θεά, Πηληϊάδεω Ἀχιλῆος. Γνῶθι σεαυτὸν καὶ μηδὲν ἄγαν.",
-    updatedAt: "2026-12-06T08:00:00.000Z"
+    title: "Gnôthi Seautón",
+    inputText: "Gnothi seauton kai meden agan.",
+    atticGreek: "Γνῶθι σεαυτὸν καὶ μηδὲν ἄγαν.",
+    phonetic: "GNOH-thee seh-ow-TON kai may-DEN AH-gahn.",
+    translation: "Know thyself and nothing in excess.",
+    updatedAt: "2026-12-29T12:00:00.000Z"
   }
 ];
 
-const VOWELS = new Set(["a", "e", "i", "o", "u", "y", "ā", "ē", "ī", "ō", "ū"]);
-const DIPHTHONGS = new Set(["ai", "ei", "oi", "ui", "au", "eu", "ou", "hu"]);
-
-function stripMarks(ch) {
-  return ch.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-}
-
-function transliterateToAttic(rawInput) {
-  if (!rawInput || !rawInput.trim()) return "";
-  let text = rawInput.normalize("NFC");
-  text = text.replace(/([aeiouAEIOU])_/g, (_, v) => {
-    const m = { a: "ā", e: "ē", i: "ī", o: "ō", u: "ū", A: "Ā", E: "Ē", I: "Ī", O: "Ō", U: "Ū" };
-    return m[v] || v;
-  });
-  text = text.replace(/([Tt][Hh]alass|[Pp]ratt|[Tt][Aa]tt|[Mm][Ee]litt)ss/g, "$1tt");
-  text = text.replace(/thalass/gi, (m) => (m[0] === "T" ? "Thalatt" : "thalatt"));
-  text = text.replace(/thars/gi, (m) => (m[0] === "T" ? "Tharr" : "tharr"));
-  text = text.replace(/arren/gi, (m) => (m[0] === "A" ? "Arrhen" : "arrhen"));
-
-  const tokens = text.match(/[^\s\p{P}\p{S}]+|[\p{P}\p{S}]+|\s+/gu) || [];
-  return tokens
-    .map((tok) => {
-      if (/^\s+$/.test(tok)) return tok;
-      if (/^[\p{P}\p{S}]+$/u.test(tok)) {
-        if (tok === ";") return ";";
-        if (tok === ":") return "·";
-        return tok;
-      }
-      return convertWord(tok);
-    })
-    .join("");
-}
-
-function convertWord(word) {
-  const chars = Array.from(word);
-  let i = 0,
-    rough = false,
-    out = "";
-  if (chars[0] === "h" || chars[0] === "H") {
-    rough = true;
-    i = 1;
-  }
-  if ((chars[i] === "r" || chars[i] === "R") && (chars[i + 1] === "h" || chars[i + 1] === "H")) {
-    out += chars[i] === "R" ? "Ῥ" : "ῥ";
-    i += 2;
-    rough = false;
-  }
-  let wordStart = true;
-  while (i < chars.length) {
-    const ch = chars[i],
-      next = chars[i + 1] || "";
-    const nfd = ch.normalize("NFD"),
-      base = stripMarks(ch).toLowerCase(),
-      upper = ch !== ch.toLowerCase();
-    const hasMacron = nfd.includes("\u0304"),
-      hasCirc = nfd.includes("\u0342");
-    const hasAcute = nfd.includes("\u0301"),
-      hasGrave = nfd.includes("\u0300"),
-      hasDia = nfd.includes("\u0308");
-
-    if (base === "p" && stripMarks(next).toLowerCase() === "h") {
-      out += upper ? "Φ" : "φ";
-      i += 2;
-      wordStart = false;
-      continue;
-    }
-    if (base === "t" && stripMarks(next).toLowerCase() === "h") {
-      out += upper ? "Θ" : "θ";
-      i += 2;
-      wordStart = false;
-      continue;
-    }
-    if (base === "c" && stripMarks(next).toLowerCase() === "h") {
-      out += upper ? "Χ" : "χ";
-      i += 2;
-      wordStart = false;
-      continue;
-    }
-    if (base === "p" && stripMarks(next).toLowerCase() === "s") {
-      out += upper ? "Ψ" : "ψ";
-      i += 2;
-      wordStart = false;
-      continue;
-    }
-    if ((base === "g" || base === "n") && ["g", "k", "c", "x"].includes(stripMarks(next).toLowerCase())) {
-      out += upper ? "Γ" : "γ";
-      i += 1;
-      wordStart = false;
-      continue;
-    }
-    if (VOWELS.has(base)) {
-      const nextBase = stripMarks(next).toLowerCase(),
-        pair = base + nextBase;
-      const isDip = DIPHTHONGS.has(pair) && !hasDia && !next.normalize("NFD").includes("\u0308");
-      const accent = hasCirc ? "circ" : hasAcute ? "acute" : hasGrave ? "grave" : null;
-      const breath = wordStart ? (rough ? "rough" : "smooth") : null;
-      if (isDip) {
-        out += vowelChar(base, upper, false, false, null, null);
-        const nNfd = next.normalize("NFD");
-        const acc2 = nNfd.includes("\u0342")
-          ? "circ"
-          : nNfd.includes("\u0301")
-          ? "acute"
-          : nNfd.includes("\u0300")
-          ? "grave"
-          : accent;
-        out += vowelChar(nextBase, false, false, false, acc2, breath === "rough" ? "rough" : null);
-        i += 2;
-        wordStart = false;
-        rough = false;
-        continue;
-      }
-      out += vowelChar(base, upper, hasMacron, hasDia, accent, breath);
-      i += 1;
-      wordStart = false;
-      rough = false;
-      continue;
-    }
-    const cons = {
-      b: "β",
-      g: "γ",
-      d: "δ",
-      z: "ζ",
-      k: "κ",
-      c: "κ",
-      l: "λ",
-      m: "μ",
-      n: "ν",
-      x: "ξ",
-      p: "π",
-      r: "ρ",
-      t: "τ",
-      f: "φ",
-      q: "θ"
-    };
-    if (base === "s") {
-      const isFinal = i === chars.length - 1;
-      out += upper ? "Σ" : isFinal ? "ς" : "σ";
-      i += 1;
-      wordStart = false;
-      continue;
-    }
-    if (cons[base]) {
-      out += upper ? cons[base].toUpperCase() : cons[base];
-      i += 1;
-      wordStart = false;
-      continue;
-    }
-    out += ch;
-    i += 1;
-    wordStart = false;
-  }
-  return out;
-}
-
-function vowelChar(base, upper, macron, dia, accent, breath) {
-  let t = base;
-  if (base === "e" && macron) t = "ē";
-  if (base === "o" && macron) t = "ō";
-  const map = {
-    a: upper ? "Α" : "α",
-    ā: upper ? "Α" : "α",
-    e: upper ? "Ε" : "ε",
-    ē: upper ? "Η" : "η",
-    i: upper ? "Ι" : "ι",
-    ī: upper ? "Ι" : "ι",
-    o: upper ? "Ο" : "ο",
-    ō: upper ? "Ω" : "ω",
-    u: upper ? "Υ" : "υ",
-    ū: upper ? "Υ" : "υ"
-  };
-  let s = map[t] || base;
-  if (dia) s += "\u0308";
-  if (breath === "rough") s += "\u0314";
-  else if (breath === "smooth") s += "\u0313";
-  if (accent === "circ") s += "\u0342";
-  else if (accent === "acute") s += "\u0301";
-  else if (accent === "grave") s += "\u0300";
-  return s.normalize("NFC");
-}
-
 export default function App() {
+  const [apiKey, setApiKey] = useState(() => {
+    try {
+      return localStorage.getItem(API_KEY_STORAGE) || "";
+    } catch {
+      return "";
+    }
+  });
+  const [showKeyInput, setShowKeyInput] = useState(() => {
+    try {
+      return !localStorage.getItem(API_KEY_STORAGE);
+    } catch {
+      return true;
+    }
+  });
+
   const [entries, setEntries] = useState(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -207,9 +45,14 @@ export default function App() {
 
   const [activeId, setActiveId] = useState(INITIAL_ENTRIES[0].id);
   const [title, setTitle] = useState(INITIAL_ENTRIES[0].title);
-  const [latinInput, setLatinInput] = useState(INITIAL_ENTRIES[0].latinInput);
+  const [inputText, setInputText] = useState(INITIAL_ENTRIES[0].inputText);
+  const [atticGreek, setAtticGreek] = useState(INITIAL_ENTRIES[0].atticGreek);
+  const [phonetic, setPhonetic] = useState(INITIAL_ENTRIES[0].phonetic);
+  const [translation, setTranslation] = useState(INITIAL_ENTRIES[0].translation);
+
+  const [loading, setLoading] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copiedField, setCopiedField] = useState("");
   const [statusMsg, setStatusMsg] = useState("");
 
   useEffect(() => {
@@ -218,33 +61,135 @@ export default function App() {
     } catch {}
   }, [entries]);
 
-  const atticGreek = useMemo(() => transliterateToAttic(latinInput), [latinInput]);
+  function handleApiKeyChange(val) {
+    setApiKey(val);
+    try {
+      localStorage.setItem(API_KEY_STORAGE, val.trim());
+    } catch {}
+  }
 
   function toast(m) {
     setStatusMsg(m);
-    setTimeout(() => setStatusMsg((cur) => (cur === m ? "" : cur)), 2500);
+    setTimeout(() => setStatusMsg((cur) => (cur === m ? "" : cur)), 3000);
+  }
+
+  async function handleTranslate() {
+    const cleanInput = inputText.trim();
+    if (!cleanInput) {
+      toast("Enter Latinized Greek or Ancient Greek first");
+      return;
+    }
+    const cleanKey = apiKey.trim();
+    if (!cleanKey) {
+      setShowKeyInput(true);
+      toast("Paste your Gemini API key above first");
+      return;
+    }
+
+    setLoading(true);
+    setStatusMsg("");
+
+    const systemPrompt = `You are an expert Classical Attic Greek philologist and translator.
+The user will provide EITHER:
+1. Latinized / transliterated Ancient Greek (with or without macrons/accents, e.g. "Gnothi seauton" or "Menin aeide thea"), OR
+2. Ancient Greek script (polytonic or monotonic, e.g. "Γνῶθι σεαυτόν" or "γνωθι σεαυτον").
+
+Return a JSON object with exactly three string fields:
+- "atticGreek": Accurate polytonic Attic Greek with full proper breathing marks, accents (acute, grave, circumflex), iota subscripts, and Greek punctuation (; for question mark, · for raised dot). If the input was already Greek, preserve the text while ensuring accurate polytonic diacritics.
+- "phonetic": A clear, easy-to-read English phonetic pronunciation guide broken into syllables with hyphens and the stressed syllable in UPPERCASE (e.g., "GNOH-thee seh-ow-TON"). Use classical Attic pronunciation conventions (e.g., η = "ay", ω = "oh", υ = "u/oo", φ = "ph", θ = "th", χ = "kh").
+- "translation": A natural, accurate English translation of the word, phrase, or sentence.`;
+
+    try {
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${MODEL_NAME}:generateContent?key=${encodeURIComponent(cleanKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            systemInstruction: {
+              parts: [{ text: systemPrompt }]
+            },
+            contents: [
+              {
+                role: "user",
+                parts: [{ text: cleanInput }]
+              }
+            ],
+            generationConfig: {
+              temperature: 0.2,
+              responseMimeType: "application/json",
+              responseSchema: {
+                type: "OBJECT",
+                properties: {
+                  atticGreek: { type: "STRING" },
+                  phonetic: { type: "STRING" },
+                  translation: { type: "STRING" }
+                },
+                required: ["atticGreek", "phonetic", "translation"]
+              }
+            }
+          })
+        }
+      );
+
+      const data = await response.json();
+      if (!response.ok) {
+        const errMsg = data?.error?.message || `API error (${response.status})`;
+        toast(errMsg);
+        setLoading(false);
+        return;
+      }
+
+      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!rawText) {
+        toast("Empty response from Gemini");
+        setLoading(false);
+        return;
+      }
+
+      const parsed = JSON.parse(rawText);
+      setAtticGreek(parsed.atticGreek || "");
+      setPhonetic(parsed.phonetic || "");
+      setTranslation(parsed.translation || "");
+      if (!title.trim() && parsed.atticGreek) {
+        setTitle(parsed.atticGreek.split(/\s+/).slice(0, 4).join(" "));
+      }
+      toast("Translated with Gemini");
+    } catch (err) {
+      toast("Request failed: " + (err?.message || "Network error"));
+    } finally {
+      setLoading(false);
+    }
   }
 
   function handleNew() {
     setActiveId(null);
     setTitle("");
-    setLatinInput("");
+    setInputText("");
+    setAtticGreek("");
+    setPhonetic("");
+    setTranslation("");
     toast("New entry ready");
   }
 
   function handleSave() {
-    const cleanLatin = latinInput.trim();
-    if (!cleanLatin) {
-      toast("Enter Latinized Greek first");
+    const cleanInput = inputText.trim();
+    if (!cleanInput && !atticGreek.trim()) {
+      toast("Nothing to save yet");
       return;
     }
-    const cleanTitle = title.trim() || atticGreek.split(/\s+/).slice(0, 4).join(" ") || "Untitled Entry";
+    const cleanTitle =
+      title.trim() ||
+      atticGreek.split(/\s+/).slice(0, 4).join(" ") ||
+      cleanInput.split(/\s+/).slice(0, 4).join(" ") ||
+      "Untitled Entry";
     const now = new Date().toISOString();
+
     if (activeId && entries.some((e) => e.id === activeId)) {
       setEntries((prev) =>
         prev.map((e) =>
           e.id === activeId
-            ? { ...e, title: cleanTitle, latinInput: cleanLatin, atticGreek, updatedAt: now }
+            ? { ...e, title: cleanTitle, inputText: cleanInput, atticGreek, phonetic, translation, updatedAt: now }
             : e
         )
       );
@@ -252,7 +197,7 @@ export default function App() {
     } else {
       const id = "entry-" + Date.now();
       setEntries((prev) => [
-        { id, title: cleanTitle, latinInput: cleanLatin, atticGreek, updatedAt: now },
+        { id, title: cleanTitle, inputText: cleanInput, atticGreek, phonetic, translation, updatedAt: now },
         ...prev
       ]);
       setActiveId(id);
@@ -263,8 +208,11 @@ export default function App() {
 
   function handleLoad(entry) {
     setActiveId(entry.id);
-    setTitle(entry.title);
-    setLatinInput(entry.latinInput);
+    setTitle(entry.title || "");
+    setInputText(entry.inputText || "");
+    setAtticGreek(entry.atticGreek || "");
+    setPhonetic(entry.phonetic || "");
+    setTranslation(entry.translation || "");
     setDrawerOpen(false);
     toast("Loaded entry");
   }
@@ -276,12 +224,12 @@ export default function App() {
     toast("Deleted entry");
   }
 
-  async function handleCopyGreek() {
-    if (!atticGreek) return;
+  async function handleCopy(text, fieldName) {
+    if (!text) return;
     try {
-      await navigator.clipboard.writeText(atticGreek);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
+      await navigator.clipboard.writeText(text);
+      setCopiedField(fieldName);
+      setTimeout(() => setCopiedField(""), 1500);
     } catch {
       toast("Clipboard unavailable");
     }
@@ -322,7 +270,7 @@ export default function App() {
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <img
               src="Latinized_to_Attic.gif"
-              alt="Latinized to Attic"
+              alt="Attic Greek Translator"
               style={{
                 width: 46,
                 height: 46,
@@ -332,12 +280,30 @@ export default function App() {
               }}
             />
             <div>
-              <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>Latinized to Attic</h1>
-              <div style={{ fontSize: 13, color: pal.mut }}>Polytonic Attic Greek transliteration</div>
+              <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>Attic Greek Translator</h1>
+              <div style={{ fontSize: 13, color: pal.mut }}>
+                Bidirectional Latinized &amp; Polytonic Attic Greek • Phonetics &amp; Translation
+              </div>
             </div>
           </div>
 
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            <button
+              type="button"
+              onClick={() => setShowKeyInput((v) => !v)}
+              style={{
+                padding: "8px 14px",
+                borderRadius: 10,
+                border: "1px solid " + pal.line,
+                backgroundColor: pal.card,
+                color: apiKey ? "#1e7e34" : "#c93b2b",
+                fontWeight: 600,
+                fontSize: 13,
+                cursor: "pointer"
+              }}
+            >
+              {apiKey ? "API Key ✓" : "Set API Key"}
+            </button>
             <button
               type="button"
               onClick={handleNew}
@@ -388,6 +354,65 @@ export default function App() {
             </button>
           </div>
         </header>
+
+        {showKeyInput && (
+          <div
+            style={{
+              backgroundColor: pal.card,
+              border: "1px solid " + pal.line,
+              borderRadius: 14,
+              padding: "12px 14px",
+              marginBottom: 14,
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10
+            }}
+          >
+            <div style={{ flex: "1 1 260px" }}>
+              <label
+                htmlFor="gemini-key"
+                style={{ display: "block", fontSize: 11, fontWeight: 700, color: pal.mut, marginBottom: 4 }}
+              >
+                GEMINI API KEY (SAVED LOCALLY IN BROWSER)
+              </label>
+              <input
+                id="gemini-key"
+                type="password"
+                value={apiKey}
+                onChange={(e) => handleApiKeyChange(e.target.value)}
+                placeholder="Paste AIzaSy... key from 1Password"
+                style={{
+                  width: "100%",
+                  border: "1px solid " + pal.line,
+                  borderRadius: 8,
+                  padding: "7px 10px",
+                  fontSize: 14,
+                  backgroundColor: pal.sub,
+                  color: pal.fg,
+                  outline: "none"
+                }}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowKeyInput(false)}
+              style={{
+                padding: "8px 14px",
+                borderRadius: 8,
+                border: "1px solid " + pal.line,
+                backgroundColor: pal.sub,
+                color: pal.fg,
+                fontSize: 13,
+                fontWeight: 600,
+                cursor: "pointer"
+              }}
+            >
+              Done
+            </button>
+          </div>
+        )}
 
         {statusMsg && (
           <div
@@ -445,89 +470,254 @@ export default function App() {
             gap: 14
           }}
         >
+          {/* Left Column: Input */}
           <section
             style={{
               backgroundColor: pal.card,
               border: "1px solid " + pal.line,
               borderRadius: 16,
-              padding: 16
+              padding: 16,
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between"
             }}
           >
-            <div style={{ fontSize: 12, fontWeight: 700, color: pal.mut, marginBottom: 8 }}>
-              LATINIZED INPUT
+            <div>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: 8
+                }}
+              >
+                <span style={{ fontSize: 12, fontWeight: 700, color: pal.mut }}>
+                  LATINIZED OR ATTIC GREEK INPUT
+                </span>
+                <span style={{ fontSize: 11, color: pal.mut }}>{inputText.length} chars</span>
+              </div>
+              <textarea
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                    e.preventDefault();
+                    handleTranslate();
+                  }
+                }}
+                rows={9}
+                placeholder="Type Latinized Greek (e.g., Gnothi seauton) OR paste Ancient Greek (e.g., Γνῶθι σεαυτόν)..."
+                style={{
+                  width: "100%",
+                  resize: "vertical",
+                  border: "none",
+                  outline: "none",
+                  backgroundColor: "transparent",
+                  color: pal.fg,
+                  fontSize: 17,
+                  lineHeight: 1.65,
+                  fontFamily: "inherit"
+                }}
+              />
             </div>
-            <textarea
-              value={latinInput}
-              onChange={(e) => setLatinInput(e.target.value)}
-              rows={7}
-              placeholder="Type Latinized Greek..."
-              style={{
-                width: "100%",
-                resize: "vertical",
-                border: "none",
-                outline: "none",
-                backgroundColor: "transparent",
-                color: pal.fg,
-                fontSize: 16,
-                lineHeight: 1.6,
-                fontFamily: "inherit"
-              }}
-            />
-          </section>
 
-          <section
-            style={{
-              backgroundColor: pal.card,
-              border: "1px solid " + pal.line,
-              borderRadius: 16,
-              padding: 16
-            }}
-          >
             <div
               style={{
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
-                marginBottom: 8
+                marginTop: 12,
+                paddingTop: 12,
+                borderTop: "1px solid " + pal.line
               }}
             >
-              <span style={{ fontSize: 12, fontWeight: 700, color: pal.mut }}>ATTIC GREEK OUTPUT</span>
+              <span style={{ fontSize: 12, color: pal.mut }}>Shortcut: ⌘ + Enter</span>
               <button
                 type="button"
-                onClick={handleCopyGreek}
+                onClick={handleTranslate}
+                disabled={loading}
                 style={{
-                  padding: "4px 10px",
-                  borderRadius: 8,
-                  border: "1px solid " + pal.line,
-                  backgroundColor: pal.sub,
-                  color: pal.fg,
-                  fontSize: 12,
+                  padding: "10px 18px",
+                  borderRadius: 10,
+                  border: "none",
+                  backgroundColor: loading ? pal.mut : pal.acc,
+                  color: pal.accFg,
                   fontWeight: 600,
-                  cursor: "pointer"
+                  fontSize: 14,
+                  cursor: loading ? "wait" : "pointer"
                 }}
               >
-                {copied ? "Copied!" : "Copy Greek"}
+                {loading ? "Translating..." : "Translate & Analyze"}
               </button>
             </div>
-            <div
+          </section>
+
+          {/* Right Column: Three Stacked Outputs */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            {/* 1. Polytonic Attic Greek */}
+            <section
               style={{
-                minHeight: 150,
-                fontSize: 22,
-                lineHeight: 1.75,
-                fontFamily: "Palatino, Georgia, serif",
-                whiteSpace: "pre-wrap",
-                wordBreak: "break-word"
+                backgroundColor: pal.card,
+                border: "1px solid " + pal.line,
+                borderRadius: 16,
+                padding: 16
               }}
             >
-              {atticGreek || (
-                <span style={{ color: pal.mut, fontSize: 15, fontFamily: "inherit" }}>
-                  Polytonic Attic Greek appears here...
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: 8
+                }}
+              >
+                <span style={{ fontSize: 12, fontWeight: 700, color: pal.mut }}>POLYTONIC ATTIC GREEK</span>
+                <button
+                  type="button"
+                  onClick={() => handleCopy(atticGreek, "greek")}
+                  style={{
+                    padding: "4px 10px",
+                    borderRadius: 8,
+                    border: "1px solid " + pal.line,
+                    backgroundColor: pal.sub,
+                    color: pal.fg,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    cursor: "pointer"
+                  }}
+                >
+                  {copiedField === "greek" ? "Copied!" : "Copy"}
+                </button>
+              </div>
+              <div
+                style={{
+                  minHeight: 54,
+                  fontSize: 22,
+                  lineHeight: 1.7,
+                  fontFamily: "Palatino, Georgia, serif",
+                  whiteSpace: "pre-wrap",
+                  wordBreak: "break-word"
+                }}
+              >
+                {atticGreek || (
+                  <span style={{ color: pal.mut, fontSize: 14, fontFamily: "inherit" }}>
+                    Polytonic Attic Greek appears here...
+                  </span>
+                )}
+              </div>
+            </section>
+
+            {/* 2. English Phonetic Equivalent */}
+            <section
+              style={{
+                backgroundColor: pal.card,
+                border: "1px solid " + pal.line,
+                borderRadius: 16,
+                padding: 16
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: 8
+                }}
+              >
+                <span style={{ fontSize: 12, fontWeight: 700, color: pal.mut }}>
+                  ENGLISH PHONETIC EQUIVALENT
                 </span>
-              )}
-            </div>
-          </section>
+                <button
+                  type="button"
+                  onClick={() => handleCopy(phonetic, "phonetic")}
+                  style={{
+                    padding: "4px 10px",
+                    borderRadius: 8,
+                    border: "1px solid " + pal.line,
+                    backgroundColor: pal.sub,
+                    color: pal.fg,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    cursor: "pointer"
+                  }}
+                >
+                  {copiedField === "phonetic" ? "Copied!" : "Copy"}
+                </button>
+              </div>
+              <div
+                style={{
+                  minHeight: 42,
+                  fontSize: 16,
+                  lineHeight: 1.6,
+                  color: pal.fg,
+                  whiteSpace: "pre-wrap",
+                  wordBreak: "break-word"
+                }}
+              >
+                {phonetic || (
+                  <span style={{ color: pal.mut, fontSize: 14 }}>
+                    Syllable-stressed English pronunciation appears here...
+                  </span>
+                )}
+              </div>
+            </section>
+
+            {/* 3. English Translation */}
+            <section
+              style={{
+                backgroundColor: pal.card,
+                border: "1px solid " + pal.line,
+                borderRadius: 16,
+                padding: 16
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: 8
+                }}
+              >
+                <span style={{ fontSize: 12, fontWeight: 700, color: pal.mut }}>ENGLISH TRANSLATION</span>
+                <button
+                  type="button"
+                  onClick={() => handleCopy(translation, "translation")}
+                  style={{
+                    padding: "4px 10px",
+                    borderRadius: 8,
+                    border: "1px solid " + pal.line,
+                    backgroundColor: pal.sub,
+                    color: pal.fg,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    cursor: "pointer"
+                  }}
+                >
+                  {copiedField === "translation" ? "Copied!" : "Copy"}
+                </button>
+              </div>
+              <div
+                style={{
+                  minHeight: 42,
+                  fontSize: 16,
+                  lineHeight: 1.6,
+                  color: pal.fg,
+                  whiteSpace: "pre-wrap",
+                  wordBreak: "break-word"
+                }}
+              >
+                {translation || (
+                  <span style={{ color: pal.mut, fontSize: 14 }}>
+                    English translation appears here...
+                  </span>
+                )}
+              </div>
+            </section>
+          </div>
         </div>
 
+        {/* Saved Entries Drawer */}
         {drawerOpen && (
           <div
             onClick={() => setDrawerOpen(false)}
@@ -616,6 +806,9 @@ export default function App() {
                     >
                       {entry.atticGreek}
                     </div>
+                    {entry.translation && (
+                      <div style={{ marginTop: 4, fontSize: 13, color: pal.mut }}>{entry.translation}</div>
+                    )}
                   </div>
                 ))}
               </div>
