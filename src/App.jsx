@@ -69,15 +69,37 @@ export default function App() {
 
   function toast(m) {
     setStatusMsg(m);
-    setTimeout(() => setStatusMsg((cur) => (cur === m ? "" : cur)), 3000);
+    setTimeout(() => setStatusMsg((cur) => (cur === m ? "" : cur)), 3500);
+  }
+
+  function resolveSource() {
+    const lat = latinizedGreek.trim();
+    const att = atticGreek.trim();
+    if (lat && !att) return { field: "latinized", text: lat };
+    if (att && !lat) return { field: "attic", text: att };
+    if (lat && att) {
+      return lastEdited === "attic"
+        ? { field: "attic", text: att }
+        : { field: "latinized", text: lat };
+    }
+    return { field: null, text: "" };
   }
 
   async function handleTranslate(explicitSource) {
-    const sourceField = explicitSource || lastEdited;
-    const sourceText =
-      sourceField === "attic"
-        ? atticGreek.trim() || latinizedGreek.trim()
-        : latinizedGreek.trim() || atticGreek.trim();
+    if (loading) return;
+
+    let sourceField = explicitSource;
+    let sourceText = "";
+
+    if (sourceField === "latinized" && latinizedGreek.trim()) {
+      sourceText = latinizedGreek.trim();
+    } else if (sourceField === "attic" && atticGreek.trim()) {
+      sourceText = atticGreek.trim();
+    } else {
+      const resolved = resolveSource();
+      sourceField = resolved.field;
+      sourceText = resolved.text;
+    }
 
     if (!sourceText) {
       toast("Enter Latinized Greek or Polytonic Attic Greek first");
@@ -93,6 +115,15 @@ export default function App() {
 
     setLoading(true);
     setStatusMsg("");
+
+    // Clear stale downstream outputs immediately so the user sees fresh results arrive
+    if (sourceField === "latinized") {
+      setAtticGreek("");
+    } else {
+      setLatinizedGreek("");
+    }
+    setPhonetic("");
+    setTranslation("");
 
     const systemPrompt = `You are an expert Classical Attic Greek philologist and translator.
 The user will provide EITHER Latinized/transliterated Ancient Greek OR Ancient Greek script (polytonic or monotonic).
@@ -147,12 +178,14 @@ Return a JSON object with exactly four string fields:
 
       const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
       if (!rawText) {
-        toast("Empty response from Gemini");
+        toast("Empty response from Gemini — please try again");
         setLoading(false);
         return;
       }
 
-      const parsed = JSON.parse(rawText);
+      const cleanedJson = rawText.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim();
+      const parsed = JSON.parse(cleanedJson);
+
       setLatinizedGreek(parsed.latinizedGreek || "");
       setAtticGreek(parsed.atticGreek || "");
       setPhonetic(parsed.phonetic || "");
@@ -204,6 +237,7 @@ Return a JSON object with exactly four string fields:
 
   function handleLoad(entry) {
     setActiveId(entry.id);
+    setLastEdited("latinized");
     setLatinizedGreek(entry.latinizedGreek || entry.inputText || "");
     setAtticGreek(entry.atticGreek || "");
     setPhonetic(entry.phonetic || "");
@@ -229,6 +263,8 @@ Return a JSON object with exactly four string fields:
       toast("Clipboard unavailable");
     }
   }
+
+  const activeSource = resolveSource().field || lastEdited;
 
   const pal = {
     bg: "#f5f5f7",
@@ -439,7 +475,7 @@ Return a JSON object with exactly four string fields:
           <section
             style={{
               backgroundColor: pal.card,
-              border: "1px solid " + (lastEdited === "latinized" ? pal.acc : pal.line),
+              border: "1px solid " + (activeSource === "latinized" ? pal.acc : pal.line),
               borderRadius: 16,
               padding: 16
             }}
@@ -453,10 +489,32 @@ Return a JSON object with exactly four string fields:
               }}
             >
               <span style={{ fontSize: 12, fontWeight: 700, color: pal.mut }}>
-                LATINIZED GREEK (TYPE OR EDIT)
+                LATINIZED GREEK
               </span>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <span style={{ fontSize: 11, color: pal.mut }}>{latinizedGreek.length} chars</span>
+                {latinizedGreek && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLatinizedGreek("");
+                      setLastEdited("attic");
+                    }}
+                    title="Clear Latinized Greek"
+                    style={{
+                      padding: "4px 8px",
+                      borderRadius: 8,
+                      border: "1px solid " + pal.line,
+                      backgroundColor: pal.sub,
+                      color: pal.mut,
+                      fontSize: 12,
+                      fontWeight: 600,
+                      cursor: "pointer"
+                    }}
+                  >
+                    Clear
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handleCopy(latinizedGreek, "latinized")}
@@ -479,6 +537,10 @@ Return a JSON object with exactly four string fields:
               value={latinizedGreek}
               spellCheck={false}
               onFocus={() => setLastEdited("latinized")}
+              onInput={(e) => {
+                setLastEdited("latinized");
+                setLatinizedGreek(e.target.value);
+              }}
               onChange={(e) => {
                 setLastEdited("latinized");
                 setLatinizedGreek(e.target.value);
@@ -490,7 +552,7 @@ Return a JSON object with exactly four string fields:
                 }
               }}
               rows={5}
-              placeholder="Type or paste Latinized Greek (e.g., Panta rhei kai ouden menei.)..."
+              placeholder="Type or paste Latinized Greek (e.g., Ho bios brachus, he de techne makra.)..."
               style={{
                 width: "100%",
                 resize: "vertical",
@@ -509,7 +571,7 @@ Return a JSON object with exactly four string fields:
           <section
             style={{
               backgroundColor: pal.card,
-              border: "1px solid " + (lastEdited === "attic" ? pal.acc : pal.line),
+              border: "1px solid " + (activeSource === "attic" ? pal.acc : pal.line),
               borderRadius: 16,
               padding: 16
             }}
@@ -523,10 +585,32 @@ Return a JSON object with exactly four string fields:
               }}
             >
               <span style={{ fontSize: 12, fontWeight: 700, color: pal.mut }}>
-                POLYTONIC ATTIC GREEK (TYPE OR EDIT)
+                POLYTONIC ATTIC GREEK
               </span>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <span style={{ fontSize: 11, color: pal.mut }}>{atticGreek.length} chars</span>
+                {atticGreek && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAtticGreek("");
+                      setLastEdited("latinized");
+                    }}
+                    title="Clear Attic Greek"
+                    style={{
+                      padding: "4px 8px",
+                      borderRadius: 8,
+                      border: "1px solid " + pal.line,
+                      backgroundColor: pal.sub,
+                      color: pal.mut,
+                      fontSize: 12,
+                      fontWeight: 600,
+                      cursor: "pointer"
+                    }}
+                  >
+                    Clear
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handleCopy(atticGreek, "greek")}
@@ -549,6 +633,10 @@ Return a JSON object with exactly four string fields:
               value={atticGreek}
               spellCheck={false}
               onFocus={() => setLastEdited("attic")}
+              onInput={(e) => {
+                setLastEdited("attic");
+                setAtticGreek(e.target.value);
+              }}
               onChange={(e) => {
                 setLastEdited("attic");
                 setAtticGreek(e.target.value);
@@ -560,7 +648,7 @@ Return a JSON object with exactly four string fields:
                 }
               }}
               rows={5}
-              placeholder="Type or paste Ancient Greek (e.g., Ἕν οἶδα ὅτι οὐδὲν οἶδα.)..."
+              placeholder="Type or paste Ancient Greek (e.g., Ὁ ἀνεξέταστος βίος οὐ βιωτὸς ἀνθρώπῳ.)..."
               style={{
                 width: "100%",
                 resize: "vertical",
@@ -590,9 +678,9 @@ Return a JSON object with exactly four string fields:
           }}
         >
           <span style={{ fontSize: 12, color: pal.mut }}>
-            Active input:{" "}
+            Source:{" "}
             <strong style={{ color: pal.fg }}>
-              {lastEdited === "attic" ? "Polytonic Attic Greek" : "Latinized Greek"}
+              {activeSource === "attic" ? "Polytonic Attic Greek" : "Latinized Greek"}
             </strong>{" "}
             • Shortcut: ⌘ + Enter
           </span>
