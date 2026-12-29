@@ -7,8 +7,7 @@ const MODEL_NAME = "gemini-3.5-flash-lite";
 const INITIAL_ENTRIES = [
   {
     id: "sample-1",
-    title: "Gnôthi Seautón",
-    inputText: "Gnothi seauton kai meden agan.",
+    latinizedGreek: "Gnôthi seautón kaì mēdèn ágan.",
     atticGreek: "Γνῶθι σεαυτὸν καὶ μηδὲν ἄγαν.",
     phonetic: "GNOH-thee seh-ow-TON kai may-DEN AH-gahn.",
     translation: "Know thyself and nothing in excess.",
@@ -44,8 +43,8 @@ export default function App() {
   });
 
   const [activeId, setActiveId] = useState(INITIAL_ENTRIES[0].id);
-  const [title, setTitle] = useState(INITIAL_ENTRIES[0].title);
-  const [inputText, setInputText] = useState(INITIAL_ENTRIES[0].inputText);
+  const [lastEdited, setLastEdited] = useState("latinized");
+  const [latinizedGreek, setLatinizedGreek] = useState(INITIAL_ENTRIES[0].latinizedGreek);
   const [atticGreek, setAtticGreek] = useState(INITIAL_ENTRIES[0].atticGreek);
   const [phonetic, setPhonetic] = useState(INITIAL_ENTRIES[0].phonetic);
   const [translation, setTranslation] = useState(INITIAL_ENTRIES[0].translation);
@@ -73,12 +72,18 @@ export default function App() {
     setTimeout(() => setStatusMsg((cur) => (cur === m ? "" : cur)), 3000);
   }
 
-  async function handleTranslate() {
-    const cleanInput = inputText.trim();
-    if (!cleanInput) {
-      toast("Enter Latinized Greek or Ancient Greek first");
+  async function handleTranslate(explicitSource) {
+    const sourceField = explicitSource || lastEdited;
+    const sourceText =
+      sourceField === "attic"
+        ? atticGreek.trim() || latinizedGreek.trim()
+        : latinizedGreek.trim() || atticGreek.trim();
+
+    if (!sourceText) {
+      toast("Enter Latinized Greek or Polytonic Attic Greek first");
       return;
     }
+
     const cleanKey = apiKey.trim();
     if (!cleanKey) {
       setShowKeyInput(true);
@@ -90,13 +95,12 @@ export default function App() {
     setStatusMsg("");
 
     const systemPrompt = `You are an expert Classical Attic Greek philologist and translator.
-The user will provide EITHER:
-1. Latinized / transliterated Ancient Greek (with or without macrons/accents, e.g. "Gnothi seauton" or "Menin aeide thea"), OR
-2. Ancient Greek script (polytonic or monotonic, e.g. "Γνῶθι σεαυτόν" or "γνωθι σεαυτον").
+The user will provide EITHER Latinized/transliterated Ancient Greek OR Ancient Greek script (polytonic or monotonic).
 
-Return a JSON object with exactly three string fields:
-- "atticGreek": Accurate polytonic Attic Greek with full proper breathing marks, accents (acute, grave, circumflex), iota subscripts, and Greek punctuation (; for question mark, · for raised dot). If the input was already Greek, preserve the text while ensuring accurate polytonic diacritics.
-- "phonetic": A clear, easy-to-read English phonetic pronunciation guide broken into syllables with hyphens and the stressed syllable in UPPERCASE (e.g., "GNOH-thee seh-ow-TON"). Use classical Attic pronunciation conventions (e.g., η = "ay", ω = "oh", υ = "u/oo", φ = "ph", θ = "th", χ = "kh").
+Return a JSON object with exactly four string fields:
+- "latinizedGreek": Standard scholarly Latinized transliteration of the Attic Greek with macrons on long vowels (ē, ō, ā, ī, ū), acute/grave/circumflex accents, diaereses, and rough breathing marked with "h" (e.g., "Hèn oîda hóti oudèn oîda." or "Gnôthi seautón kaì mēdèn ágan.").
+- "atticGreek": Accurate polytonic Attic Greek with full proper breathing marks, accents (acute, grave, circumflex), iota subscripts, and Greek punctuation (; for question mark, · for raised dot).
+- "phonetic": A clear, easy-to-read English phonetic pronunciation guide broken into syllables with hyphens and the stressed syllable in UPPERCASE (e.g., "HEN OI-da HO-tee oo-DEN OI-da."). Use classical Attic pronunciation conventions (e.g., η = "ay", ω = "oh", οι = "oi", ου = "oo", φ = "ph", θ = "th", χ = "kh").
 - "translation": A natural, accurate English translation of the word, phrase, or sentence.`;
 
     try {
@@ -112,7 +116,7 @@ Return a JSON object with exactly three string fields:
             contents: [
               {
                 role: "user",
-                parts: [{ text: cleanInput }]
+                parts: [{ text: sourceText }]
               }
             ],
             generationConfig: {
@@ -121,11 +125,12 @@ Return a JSON object with exactly three string fields:
               responseSchema: {
                 type: "OBJECT",
                 properties: {
+                  latinizedGreek: { type: "STRING" },
                   atticGreek: { type: "STRING" },
                   phonetic: { type: "STRING" },
                   translation: { type: "STRING" }
                 },
-                required: ["atticGreek", "phonetic", "translation"]
+                required: ["latinizedGreek", "atticGreek", "phonetic", "translation"]
               }
             }
           })
@@ -148,12 +153,10 @@ Return a JSON object with exactly three string fields:
       }
 
       const parsed = JSON.parse(rawText);
+      setLatinizedGreek(parsed.latinizedGreek || "");
       setAtticGreek(parsed.atticGreek || "");
       setPhonetic(parsed.phonetic || "");
       setTranslation(parsed.translation || "");
-      if (!title.trim() && parsed.atticGreek) {
-        setTitle(parsed.atticGreek.split(/\s+/).slice(0, 4).join(" "));
-      }
       toast("Translated with Gemini");
     } catch (err) {
       toast("Request failed: " + (err?.message || "Network error"));
@@ -164,8 +167,8 @@ Return a JSON object with exactly three string fields:
 
   function handleNew() {
     setActiveId(null);
-    setTitle("");
-    setInputText("");
+    setLastEdited("latinized");
+    setLatinizedGreek("");
     setAtticGreek("");
     setPhonetic("");
     setTranslation("");
@@ -173,23 +176,17 @@ Return a JSON object with exactly three string fields:
   }
 
   function handleSave() {
-    const cleanInput = inputText.trim();
-    if (!cleanInput && !atticGreek.trim()) {
+    if (!latinizedGreek.trim() && !atticGreek.trim()) {
       toast("Nothing to save yet");
       return;
     }
-    const cleanTitle =
-      title.trim() ||
-      atticGreek.split(/\s+/).slice(0, 4).join(" ") ||
-      cleanInput.split(/\s+/).slice(0, 4).join(" ") ||
-      "Untitled Entry";
     const now = new Date().toISOString();
 
     if (activeId && entries.some((e) => e.id === activeId)) {
       setEntries((prev) =>
         prev.map((e) =>
           e.id === activeId
-            ? { ...e, title: cleanTitle, inputText: cleanInput, atticGreek, phonetic, translation, updatedAt: now }
+            ? { ...e, latinizedGreek, atticGreek, phonetic, translation, updatedAt: now }
             : e
         )
       );
@@ -197,19 +194,17 @@ Return a JSON object with exactly three string fields:
     } else {
       const id = "entry-" + Date.now();
       setEntries((prev) => [
-        { id, title: cleanTitle, inputText: cleanInput, atticGreek, phonetic, translation, updatedAt: now },
+        { id, latinizedGreek, atticGreek, phonetic, translation, updatedAt: now },
         ...prev
       ]);
       setActiveId(id);
       toast("Saved to device");
     }
-    setTitle(cleanTitle);
   }
 
   function handleLoad(entry) {
     setActiveId(entry.id);
-    setTitle(entry.title || "");
-    setInputText(entry.inputText || "");
+    setLatinizedGreek(entry.latinizedGreek || entry.inputText || "");
     setAtticGreek(entry.atticGreek || "");
     setPhonetic(entry.phonetic || "");
     setTranslation(entry.translation || "");
@@ -431,147 +426,107 @@ Return a JSON object with exactly three string fields:
           </div>
         )}
 
-        <div
-          style={{
-            backgroundColor: pal.card,
-            border: "1px solid " + pal.line,
-            borderRadius: 14,
-            padding: "10px 14px",
-            marginBottom: 14
-          }}
-        >
-          <label
-            htmlFor="entry-title"
-            style={{ display: "block", fontSize: 11, fontWeight: 600, color: pal.mut, marginBottom: 4 }}
-          >
-            TITLE
-          </label>
-          <input
-            id="entry-title"
-            type="text"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Passage title..."
-            style={{
-              width: "100%",
-              border: "none",
-              outline: "none",
-              backgroundColor: "transparent",
-              color: pal.fg,
-              fontSize: 15
-            }}
-          />
-        </div>
-
+        {/* Top Row: Two Bidirectional Editable Input/Output Boxes */}
         <div
           style={{
             display: "grid",
             gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
-            gap: 14
+            gap: 14,
+            marginBottom: 14
           }}
         >
-          {/* Left Column: Input */}
+          {/* 1. Latinized Greek (Editable) */}
           <section
             style={{
               backgroundColor: pal.card,
-              border: "1px solid " + pal.line,
+              border: "1px solid " + (lastEdited === "latinized" ? pal.acc : pal.line),
               borderRadius: 16,
-              padding: 16,
-              display: "flex",
-              flexDirection: "column",
-              justifyContent: "space-between"
+              padding: 16
             }}
           >
-            <div>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  marginBottom: 8
-                }}
-              >
-                <span style={{ fontSize: 12, fontWeight: 700, color: pal.mut }}>
-                  LATINIZED OR ATTIC GREEK INPUT
-                </span>
-                <span style={{ fontSize: 11, color: pal.mut }}>{inputText.length} chars</span>
-              </div>
-              <textarea
-                value={inputText}
-                onChange={(e) => setInputText(e.target.value)}
-                onKeyDown={(e) => {
-                  if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-                    e.preventDefault();
-                    handleTranslate();
-                  }
-                }}
-                rows={9}
-                placeholder="Type Latinized Greek (e.g., Gnothi seauton) OR paste Ancient Greek (e.g., Γνῶθι σεαυτόν)..."
-                style={{
-                  width: "100%",
-                  resize: "vertical",
-                  border: "none",
-                  outline: "none",
-                  backgroundColor: "transparent",
-                  color: pal.fg,
-                  fontSize: 17,
-                  lineHeight: 1.65,
-                  fontFamily: "inherit"
-                }}
-              />
-            </div>
-
             <div
               style={{
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
-                marginTop: 12,
-                paddingTop: 12,
-                borderTop: "1px solid " + pal.line
+                marginBottom: 8
               }}
             >
-              <span style={{ fontSize: 12, color: pal.mut }}>Shortcut: ⌘ + Enter</span>
-              <button
-                type="button"
-                onClick={handleTranslate}
-                disabled={loading}
-                style={{
-                  padding: "10px 18px",
-                  borderRadius: 10,
-                  border: "none",
-                  backgroundColor: loading ? pal.mut : pal.acc,
-                  color: pal.accFg,
-                  fontWeight: 600,
-                  fontSize: 14,
-                  cursor: loading ? "wait" : "pointer"
-                }}
-              >
-                {loading ? "Translating..." : "Translate & Analyze"}
-              </button>
+              <span style={{ fontSize: 12, fontWeight: 700, color: pal.mut }}>
+                LATINIZED GREEK (TYPE OR EDIT)
+              </span>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ fontSize: 11, color: pal.mut }}>{latinizedGreek.length} chars</span>
+                <button
+                  type="button"
+                  onClick={() => handleCopy(latinizedGreek, "latinized")}
+                  style={{
+                    padding: "4px 10px",
+                    borderRadius: 8,
+                    border: "1px solid " + pal.line,
+                    backgroundColor: pal.sub,
+                    color: pal.fg,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    cursor: "pointer"
+                  }}
+                >
+                  {copiedField === "latinized" ? "Copied!" : "Copy"}
+                </button>
+              </div>
             </div>
+            <textarea
+              value={latinizedGreek}
+              spellCheck={false}
+              onFocus={() => setLastEdited("latinized")}
+              onChange={(e) => {
+                setLastEdited("latinized");
+                setLatinizedGreek(e.target.value);
+              }}
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                  e.preventDefault();
+                  handleTranslate("latinized");
+                }
+              }}
+              rows={5}
+              placeholder="Type or paste Latinized Greek (e.g., Panta rhei kai ouden menei.)..."
+              style={{
+                width: "100%",
+                resize: "vertical",
+                border: "none",
+                outline: "none",
+                backgroundColor: "transparent",
+                color: pal.fg,
+                fontSize: 17,
+                lineHeight: 1.65,
+                fontFamily: "inherit"
+              }}
+            />
           </section>
 
-          {/* Right Column: Three Stacked Outputs */}
-          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            {/* 1. Polytonic Attic Greek */}
-            <section
+          {/* 2. Polytonic Attic Greek (Editable) */}
+          <section
+            style={{
+              backgroundColor: pal.card,
+              border: "1px solid " + (lastEdited === "attic" ? pal.acc : pal.line),
+              borderRadius: 16,
+              padding: 16
+            }}
+          >
+            <div
               style={{
-                backgroundColor: pal.card,
-                border: "1px solid " + pal.line,
-                borderRadius: 16,
-                padding: 16
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: 8
               }}
             >
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  marginBottom: 8
-                }}
-              >
-                <span style={{ fontSize: 12, fontWeight: 700, color: pal.mut }}>POLYTONIC ATTIC GREEK</span>
+              <span style={{ fontSize: 12, fontWeight: 700, color: pal.mut }}>
+                POLYTONIC ATTIC GREEK (TYPE OR EDIT)
+              </span>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ fontSize: 11, color: pal.mut }}>{atticGreek.length} chars</span>
                 <button
                   type="button"
                   onClick={() => handleCopy(atticGreek, "greek")}
@@ -589,132 +544,192 @@ Return a JSON object with exactly three string fields:
                   {copiedField === "greek" ? "Copied!" : "Copy"}
                 </button>
               </div>
-              <div
-                style={{
-                  minHeight: 54,
-                  fontSize: 22,
-                  lineHeight: 1.7,
-                  fontFamily: "Palatino, Georgia, serif",
-                  whiteSpace: "pre-wrap",
-                  wordBreak: "break-word"
-                }}
-              >
-                {atticGreek || (
-                  <span style={{ color: pal.mut, fontSize: 14, fontFamily: "inherit" }}>
-                    Polytonic Attic Greek appears here...
-                  </span>
-                )}
-              </div>
-            </section>
-
-            {/* 2. English Phonetic Equivalent */}
-            <section
+            </div>
+            <textarea
+              value={atticGreek}
+              spellCheck={false}
+              onFocus={() => setLastEdited("attic")}
+              onChange={(e) => {
+                setLastEdited("attic");
+                setAtticGreek(e.target.value);
+              }}
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                  e.preventDefault();
+                  handleTranslate("attic");
+                }
+              }}
+              rows={5}
+              placeholder="Type or paste Ancient Greek (e.g., Ἕν οἶδα ὅτι οὐδὲν οἶδα.)..."
               style={{
-                backgroundColor: pal.card,
-                border: "1px solid " + pal.line,
-                borderRadius: 16,
-                padding: 16
+                width: "100%",
+                resize: "vertical",
+                border: "none",
+                outline: "none",
+                backgroundColor: "transparent",
+                color: pal.fg,
+                fontSize: 20,
+                lineHeight: 1.65,
+                fontFamily: "Palatino, Georgia, serif"
+              }}
+            />
+          </section>
+        </div>
+
+        {/* Action Bar */}
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            backgroundColor: pal.card,
+            border: "1px solid " + pal.line,
+            borderRadius: 14,
+            padding: "10px 16px",
+            marginBottom: 14
+          }}
+        >
+          <span style={{ fontSize: 12, color: pal.mut }}>
+            Active input:{" "}
+            <strong style={{ color: pal.fg }}>
+              {lastEdited === "attic" ? "Polytonic Attic Greek" : "Latinized Greek"}
+            </strong>{" "}
+            • Shortcut: ⌘ + Enter
+          </span>
+          <button
+            type="button"
+            onClick={() => handleTranslate()}
+            disabled={loading}
+            style={{
+              padding: "10px 20px",
+              borderRadius: 10,
+              border: "none",
+              backgroundColor: loading ? pal.mut : pal.acc,
+              color: pal.accFg,
+              fontWeight: 600,
+              fontSize: 14,
+              cursor: loading ? "wait" : "pointer"
+            }}
+          >
+            {loading ? "Translating..." : "Translate & Analyze"}
+          </button>
+        </div>
+
+        {/* Bottom Row: Phonetic Equivalent & English Translation */}
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
+            gap: 14
+          }}
+        >
+          {/* 3. English Phonetic Equivalent */}
+          <section
+            style={{
+              backgroundColor: pal.card,
+              border: "1px solid " + pal.line,
+              borderRadius: 16,
+              padding: 16
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: 8
               }}
             >
-              <div
+              <span style={{ fontSize: 12, fontWeight: 700, color: pal.mut }}>
+                ENGLISH PHONETIC EQUIVALENT
+              </span>
+              <button
+                type="button"
+                onClick={() => handleCopy(phonetic, "phonetic")}
                 style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  marginBottom: 8
+                  padding: "4px 10px",
+                  borderRadius: 8,
+                  border: "1px solid " + pal.line,
+                  backgroundColor: pal.sub,
+                  color: pal.fg,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: "pointer"
                 }}
               >
-                <span style={{ fontSize: 12, fontWeight: 700, color: pal.mut }}>
-                  ENGLISH PHONETIC EQUIVALENT
+                {copiedField === "phonetic" ? "Copied!" : "Copy"}
+              </button>
+            </div>
+            <div
+              style={{
+                minHeight: 54,
+                fontSize: 16,
+                lineHeight: 1.6,
+                color: pal.fg,
+                whiteSpace: "pre-wrap",
+                wordBreak: "break-word"
+              }}
+            >
+              {phonetic || (
+                <span style={{ color: pal.mut, fontSize: 14 }}>
+                  Syllable-stressed English pronunciation appears here...
                 </span>
-                <button
-                  type="button"
-                  onClick={() => handleCopy(phonetic, "phonetic")}
-                  style={{
-                    padding: "4px 10px",
-                    borderRadius: 8,
-                    border: "1px solid " + pal.line,
-                    backgroundColor: pal.sub,
-                    color: pal.fg,
-                    fontSize: 12,
-                    fontWeight: 600,
-                    cursor: "pointer"
-                  }}
-                >
-                  {copiedField === "phonetic" ? "Copied!" : "Copy"}
-                </button>
-              </div>
-              <div
-                style={{
-                  minHeight: 42,
-                  fontSize: 16,
-                  lineHeight: 1.6,
-                  color: pal.fg,
-                  whiteSpace: "pre-wrap",
-                  wordBreak: "break-word"
-                }}
-              >
-                {phonetic || (
-                  <span style={{ color: pal.mut, fontSize: 14 }}>
-                    Syllable-stressed English pronunciation appears here...
-                  </span>
-                )}
-              </div>
-            </section>
+              )}
+            </div>
+          </section>
 
-            {/* 3. English Translation */}
-            <section
+          {/* 4. English Translation */}
+          <section
+            style={{
+              backgroundColor: pal.card,
+              border: "1px solid " + pal.line,
+              borderRadius: 16,
+              padding: 16
+            }}
+          >
+            <div
               style={{
-                backgroundColor: pal.card,
-                border: "1px solid " + pal.line,
-                borderRadius: 16,
-                padding: 16
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: 8
               }}
             >
-              <div
+              <span style={{ fontSize: 12, fontWeight: 700, color: pal.mut }}>ENGLISH TRANSLATION</span>
+              <button
+                type="button"
+                onClick={() => handleCopy(translation, "translation")}
                 style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  marginBottom: 8
-                }}
-              >
-                <span style={{ fontSize: 12, fontWeight: 700, color: pal.mut }}>ENGLISH TRANSLATION</span>
-                <button
-                  type="button"
-                  onClick={() => handleCopy(translation, "translation")}
-                  style={{
-                    padding: "4px 10px",
-                    borderRadius: 8,
-                    border: "1px solid " + pal.line,
-                    backgroundColor: pal.sub,
-                    color: pal.fg,
-                    fontSize: 12,
-                    fontWeight: 600,
-                    cursor: "pointer"
-                  }}
-                >
-                  {copiedField === "translation" ? "Copied!" : "Copy"}
-                </button>
-              </div>
-              <div
-                style={{
-                  minHeight: 42,
-                  fontSize: 16,
-                  lineHeight: 1.6,
+                  padding: "4px 10px",
+                  borderRadius: 8,
+                  border: "1px solid " + pal.line,
+                  backgroundColor: pal.sub,
                   color: pal.fg,
-                  whiteSpace: "pre-wrap",
-                  wordBreak: "break-word"
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: "pointer"
                 }}
               >
-                {translation || (
-                  <span style={{ color: pal.mut, fontSize: 14 }}>
-                    English translation appears here...
-                  </span>
-                )}
-              </div>
-            </section>
-          </div>
+                {copiedField === "translation" ? "Copied!" : "Copy"}
+              </button>
+            </div>
+            <div
+              style={{
+                minHeight: 54,
+                fontSize: 16,
+                lineHeight: 1.6,
+                color: pal.fg,
+                whiteSpace: "pre-wrap",
+                wordBreak: "break-word"
+              }}
+            >
+              {translation || (
+                <span style={{ color: pal.mut, fontSize: 14 }}>
+                  English translation appears here...
+                </span>
+              )}
+            </div>
+          </section>
         </div>
 
         {/* Saved Entries Drawer */}
@@ -781,7 +796,14 @@ Return a JSON object with exactly three string fields:
                     }}
                   >
                     <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                      <strong style={{ fontSize: 14 }}>{entry.title}</strong>
+                      <strong
+                        style={{
+                          fontSize: 16,
+                          fontFamily: "Palatino, Georgia, serif"
+                        }}
+                      >
+                        {entry.atticGreek || entry.latinizedGreek}
+                      </strong>
                       <button
                         type="button"
                         onClick={(e) => handleDelete(entry.id, e)}
@@ -797,15 +819,11 @@ Return a JSON object with exactly three string fields:
                         Delete
                       </button>
                     </div>
-                    <div
-                      style={{
-                        marginTop: 6,
-                        fontSize: 16,
-                        fontFamily: "Palatino, Georgia, serif"
-                      }}
-                    >
-                      {entry.atticGreek}
-                    </div>
+                    {entry.latinizedGreek && (
+                      <div style={{ marginTop: 4, fontSize: 13, color: pal.fg }}>
+                        {entry.latinizedGreek}
+                      </div>
+                    )}
                     {entry.translation && (
                       <div style={{ marginTop: 4, fontSize: 13, color: pal.mut }}>{entry.translation}</div>
                     )}
