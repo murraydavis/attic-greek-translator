@@ -136,7 +136,7 @@ Return a JSON object with exactly five string fields:
 - "atticGreek": Accurate polytonic Attic Greek with full proper breathing marks, accents (acute, grave, circumflex), iota subscripts, and Greek punctuation (; for question mark, · for raised dot).
 - "phonetic": A clear, easy-to-read English phonetic pronunciation guide broken into syllables with hyphens and the stressed syllable in UPPERCASE (e.g., "HEN OI-da HO-tee oo-DEN OI-da."). Use classical Attic pronunciation conventions.
 - "translation": A natural, accurate English translation of the word, phrase, or sentence.
-- "parsing": Concise, compact word-by-word morphological parsing (one bullet line per word, NO markdown tables). For each inflected word give: "• [Greek form] — [part of speech], [gender/case/number or tense/voice/mood/person/number] of [dictionary lemma] (\"[contextual gloss]\")". For uninflected particles/prepositions/conjunctions give: "• [Greek form] — [part of speech] (\"[gloss]\")".`;
+- "parsing": Concise, compact word-by-word morphological parsing (one bullet line per word, NO markdown tables. When the input contains multiple sentences, separate each sentence’s block of parsed words with a blank line (\n\n)). For each inflected word give: "• [Greek form] — [part of speech], [gender/case/number or tense/voice/mood/person/number] of [dictionary lemma] (\"[contextual gloss]\")". For uninflected particles/prepositions/conjunctions give: "• [Greek form] — [part of speech] (\"[gloss]\")".`;
 
     try {
       const response = await fetch(
