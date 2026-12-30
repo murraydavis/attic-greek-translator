@@ -19,7 +19,7 @@ const INITIAL_ENTRIES = [
     translation: "Know thyself and nothing in excess.",
     parsing:
       '• Γνῶθι — verb, 2nd sg. aorist active imperative of γιγνώσκω ("know!")\n• σεαυτόν — reflexive pronoun, masc. acc. sg. of σεαυτοῦ ("yourself")\n• καί — coordinating conjunction ("and")\n• μηδέν — adverbial acc. neut. sg. of μηδείς ("nothing, not at all")\n• ἄγαν — adverb ("in excess, too much")',
-    source: "Delphic Maxims (Temple of Apollo at Delphi)",
+    source: "Delphic Maxims (inscribed on the Temple of Apollo at Delphi)",
     updatedAt: "2026-12-29T12:00:00.000Z"
   }
 ];
@@ -288,10 +288,10 @@ Return valid JSON with exactly seven fields:
         ? `An array of concise word-by-word morphological gloss strings (one string per word in order, NO markdown tables). Each word string must follow: "• [Greek form] — [part of speech], [gender/case/number or tense/voice/mood/person/number] of [dictionary lemma] (\\"[contextual gloss]\\")" or for uninflected words: "• [Greek form] — [part of speech] (\\"[gloss]\\")".`
         : `An empty array [] because the input exceeds 35 words.`
     }
-- "source": Identify the origin using standard classical citation formats:
+- "source": Identify the origin using standard classical citation formats, and whenever you use scholarly abbreviations or corpus sigla (such as DK, fr., Voigt, LP, IG, SEG, P.Oxy.), include a brief plain-English explanation in parentheses:
   1. Literary works: Author, title, and book/chapter/line or Stephanus citation (e.g., "Xenophon, Anabasis 1.1.1" or "Plato, Apology 21d").
-  2. Fragments & Presocratics: Author/compiler and standard fragment numbering (e.g., "Sappho, fr. 31 Voigt" or "Heraclitus, DK 22 B 91").
-  3. Inscriptions, Papyri & Monuments: Standard corpus ID (IG, SEG, P.Oxy.) and/or monument/provenance (e.g., "IG I³ 503" or "Delphic Maxims").
+  2. Fragments & Presocratics: Author/compiler and fragment numbering with unpacked sigla (e.g., "Heraclitus, DK 22 B 49a (Diels–Kranz, Ch. 22 Heraclitus, verbatim fragment 49a)" or "Sappho, fr. 31 Voigt (fragment 31 in Eva-Maria Voigt's critical edition)").
+  3. Inscriptions, Papyri & Monuments: Standard corpus ID and/or monument with unpacked sigla (e.g., "IG I³ 503 (Inscriptiones Graecae, Vol. I, 3rd ed., inscription 503)" or "Delphic Maxims (inscribed on the Temple of Apollo at Delphi)").
   4. Classical Proverbs & Apophthegms: Standard attribution or witness (e.g., "Plutarch, Apophthegmata Laconica 225d").
   5. If the input is a textbook exercise, an invented phrase, or cannot be confidently identified, output the exact string: "Unknown/Common/Unattributed".`;
 
