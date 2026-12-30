@@ -6,6 +6,8 @@ const LEGACY_KEY_STORAGE = "gemini_api_key_v1";
 const SYNC_URL_STORAGE = "language_sync_url_v1";
 const SYNC_TOKEN_STORAGE = "language_sync_token_v1";
 const MODEL_NAME = "gemini-3.5-flash-lite";
+const TTS_MODEL_NAME = "gemini-3.8-flash-tts";
+const TTS_VOICE_NAME = "Charon";
 
 const INITIAL_ENTRIES = [
   {
@@ -13,6 +15,7 @@ const INITIAL_ENTRIES = [
     inputText: "Gnôthi seautón kaì mēdèn ágan.",
     convertedText: "Γνῶθι σεαυτὸν καὶ μηδὲν ἄγαν.",
     phonetic: "GNOH-thee | seh-ow-TON | kai | may-DEN | AH-gahn.",
+    atticSpeechScript: "gnṓtʰi seautòn kaì mɛːdèn ágan.",
     translation: "Know thyself and nothing in excess.",
     parsing:
       '• Γνῶθι — verb, 2nd sg. aorist active imperative of γιγνώσκω ("know!")\n• σεαυτόν — reflexive pronoun, masc. acc. sg. of σεαυτοῦ ("yourself")\n• καί — coordinating conjunction ("and")\n• μηδέν — adverbial acc. neut. sg. of μηδείς ("nothing, not at all")\n• ἄγαν — adverb ("in excess, too much")',
@@ -22,6 +25,37 @@ const INITIAL_ENTRIES = [
 
 function isGreekScript(text) {
   return /[\u0370-\u03FF\u1F00-\u1FFF]/.test(text);
+}
+
+function pcm16ToWavBlob(base64Pcm, sampleRate = 24000) {
+  const binary = atob(base64Pcm);
+  const pcmBytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    pcmBytes[i] = binary.charCodeAt(i);
+  }
+
+  const buffer = new ArrayBuffer(44 + pcmBytes.length);
+  const view = new DataView(buffer);
+  const writeStr = (offset, str) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+  };
+
+  writeStr(0, "RIFF");
+  view.setUint32(4, 36 + pcmBytes.length, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, "data");
+  view.setUint32(40, pcmBytes.length, true);
+
+  new Uint8Array(buffer, 44).set(pcmBytes);
+  return new Blob([buffer], { type: "audio/wav" });
 }
 
 function formatParsingBySentence(rawParsing, greekText) {
@@ -105,10 +139,12 @@ export default function App() {
   const [inputText, setInputText] = useState(INITIAL_ENTRIES[0].inputText);
   const [convertedText, setConvertedText] = useState(INITIAL_ENTRIES[0].convertedText);
   const [phonetic, setPhonetic] = useState(INITIAL_ENTRIES[0].phonetic);
+  const [atticSpeechScript, setAtticSpeechScript] = useState(INITIAL_ENTRIES[0].atticSpeechScript || "");
   const [translation, setTranslation] = useState(INITIAL_ENTRIES[0].translation);
   const [parsing, setParsing] = useState(INITIAL_ENTRIES[0].parsing);
 
   const [loading, setLoading] = useState(false);
+  const [audioState, setAudioState] = useState("idle"); // "idle" | "loading" | "playing"
   const [syncing, setSyncing] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [copiedField, setCopiedField] = useState("");
@@ -116,6 +152,9 @@ export default function App() {
 
   const autoTimerRef = useRef(null);
   const requestSeqRef = useRef(0);
+  const activeAudioRef = useRef(null);
+  const activeAudioUrlRef = useRef(null);
+  const audioCacheRef = useRef(new Map());
 
   useEffect(() => {
     try {
@@ -127,8 +166,22 @@ export default function App() {
     if (syncUrl.trim() && syncToken.trim()) {
       syncWithCloud("sync", entries, null, true);
     }
+    return () => stopActiveAudio();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  function stopActiveAudio() {
+    if (activeAudioRef.current) {
+      activeAudioRef.current.pause();
+      activeAudioRef.current.currentTime = 0;
+      activeAudioRef.current = null;
+    }
+    if (activeAudioUrlRef.current) {
+      URL.revokeObjectURL(activeAudioUrlRef.current);
+      activeAudioUrlRef.current = null;
+    }
+    setAudioState("idle");
+  }
 
   function handleApiKeyChange(val) {
     setApiKey(val);
@@ -197,16 +250,17 @@ export default function App() {
     if (!cleanInput) {
       setConvertedText("");
       setPhonetic("");
+      setAtticSpeechScript("");
       setTranslation("");
       setParsing("");
-      return;
+      return null;
     }
 
     const cleanKey = apiKey.trim();
     if (!cleanKey) {
       setShowSettings(true);
       toast("Paste your Gemini API key above first");
-      return;
+      return null;
     }
 
     const seq = ++requestSeqRef.current;
@@ -220,10 +274,11 @@ export default function App() {
     const systemPrompt = `You are an expert Classical Attic Greek philologist and translator.
 The user will provide EITHER Latinized/transliterated Ancient Greek OR Ancient Greek script (polytonic or monotonic).
 
-Return valid JSON with exactly five fields:
+Return valid JSON with exactly six fields:
 - "latinizedGreek": Standard scholarly Latinized transliteration of the Attic Greek with macrons on long vowels (ē, ō, ā, ī, ū), acute/grave/circumflex accents, diaereses, and rough breathing marked with "h".
 - "atticGreek": Accurate polytonic Attic Greek with full proper breathing marks, accents (acute, grave, circumflex), iota subscripts, and Greek punctuation (; for question mark, · for raised dot).
 - "phonetic": Clear English phonetic pronunciation guide using " | " between words, hyphens between syllables, and ALL-CAPS for the stressed syllable (e.g., "GNOH-thee | seh-ow-TON | kai | may-DEN | AH-gahn."). Use classical Attic pronunciation conventions.
+- "atticSpeechScript": Reconstructed 5th-century BCE Classical Attic phonetic transcription for neural text-to-speech synthesis using scholarly phonetic Latin/IPA notation (e.g., "gnṓtʰi seautòn kaì mɛːdèn ágan."): preserve voiced stops (b, d, g — never v, ð, ɣ), aspirated voiceless stops (pʰ, tʰ, kʰ for φ, θ, χ), initial/medial h for rough breathing, rounded front vowel y/ü for υ, open long ɛː for η, open long ɔː for ω, distinct diphthongs (ai, ei, oi, au, eu, ou), and acute/grave/circumflex pitch/stress markers. Output ONLY the phonetic utterance itself with punctuation, no explanations.
 - "translation": Natural, accurate English translation of the word, phrase, or sentence (if a single word, give the primary meaning followed by 1–2 common nuances in parentheses).
 - "parsing": ${
       shouldParse
@@ -256,10 +311,11 @@ Return valid JSON with exactly five fields:
                   latinizedGreek: { type: "STRING" },
                   atticGreek: { type: "STRING" },
                   phonetic: { type: "STRING" },
+                  atticSpeechScript: { type: "STRING" },
                   translation: { type: "STRING" },
                   parsing: { type: "ARRAY", items: { type: "STRING" } }
                 },
-                required: ["latinizedGreek", "atticGreek", "phonetic", "translation", "parsing"]
+                required: ["latinizedGreek", "atticGreek", "phonetic", "atticSpeechScript", "translation", "parsing"]
               }
             }
           })
@@ -267,20 +323,20 @@ Return valid JSON with exactly five fields:
       );
 
       const data = await response.json();
-      if (seq !== requestSeqRef.current) return;
+      if (seq !== requestSeqRef.current) return null;
 
       if (!response.ok) {
         const errMsg = data?.error?.message || `API error (${response.status})`;
         toast(errMsg);
         setLoading(false);
-        return;
+        return null;
       }
 
       const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
       if (!rawText) {
         toast("Empty response from Gemini");
         setLoading(false);
-        return;
+        return null;
       }
 
       const cleanedJson = rawText.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim();
@@ -288,15 +344,19 @@ Return valid JSON with exactly five fields:
 
       const outConverted = greekInput ? (parsed.latinizedGreek || "") : (parsed.atticGreek || "");
       const canonicalGreek = parsed.atticGreek || cleanInput;
+      const speechTarget = (parsed.atticSpeechScript || parsed.latinizedGreek || cleanInput).trim();
 
       setConvertedText(outConverted);
       setPhonetic(parsed.phonetic || "");
+      setAtticSpeechScript(speechTarget);
       setTranslation(parsed.translation || "");
       setParsing(formatParsingBySentence(parsed.parsing, canonicalGreek));
+      return speechTarget;
     } catch (err) {
       if (seq === requestSeqRef.current) {
         toast("Request failed: " + (err?.message || "Network error"));
       }
+      return null;
     } finally {
       if (seq === requestSeqRef.current) {
         setLoading(false);
@@ -304,8 +364,104 @@ Return valid JSON with exactly five fields:
     }
   }
 
+  async function handleListen() {
+    if (audioState === "playing") {
+      stopActiveAudio();
+      return;
+    }
+    if (audioState === "loading") return;
+
+    const cleanIn = inputText.trim();
+    if (!cleanIn) return;
+
+    const cleanKey = apiKey.trim();
+    if (!cleanKey) {
+      setShowSettings(true);
+      toast("Paste your Gemini API key above first");
+      return;
+    }
+
+    setAudioState("loading");
+
+    try {
+      let speechTarget = atticSpeechScript.trim();
+      if (!speechTarget) {
+        const analyzedSpeech = await runAnalyze(cleanIn);
+        speechTarget = (analyzedSpeech || cleanIn).trim();
+      }
+
+      const cacheKey = `${TTS_VOICE_NAME}:${speechTarget}`;
+      let blob = audioCacheRef.current.get(cacheKey);
+
+      if (!blob) {
+        const response = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${TTS_MODEL_NAME}:generateContent?key=${encodeURIComponent(cleanKey)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [
+                {
+                  parts: [{ text: speechTarget }]
+                }
+              ],
+              generationConfig: {
+                responseModalities: ["AUDIO"],
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: { voiceName: TTS_VOICE_NAME }
+                  }
+                }
+              }
+            })
+          }
+        );
+
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data?.error?.message || `Audio API error (${response.status})`);
+        }
+
+        const inlineData = data?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+        if (!inlineData?.data) {
+          throw new Error("No audio data returned");
+        }
+
+        if (inlineData.mimeType?.includes("wav")) {
+          const bin = atob(inlineData.data);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          blob = new Blob([bytes], { type: "audio/wav" });
+        } else {
+          blob = pcm16ToWavBlob(inlineData.data, 24000);
+        }
+        audioCacheRef.current.set(cacheKey, blob);
+      }
+
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      activeAudioRef.current = audio;
+      activeAudioUrlRef.current = url;
+      setAudioState("playing");
+
+      audio.onended = () => {
+        if (activeAudioRef.current === audio) stopActiveAudio();
+      };
+      audio.onerror = () => {
+        if (activeAudioRef.current === audio) stopActiveAudio();
+      };
+
+      await audio.play();
+    } catch (err) {
+      stopActiveAudio();
+      toast("Audio error: " + (err?.message || "Playback failed"));
+    }
+  }
+
   function handleInputChange(val) {
+    stopActiveAudio();
     setInputText(val);
+    setAtticSpeechScript("");
     if (autoTimerRef.current) clearTimeout(autoTimerRef.current);
 
     if (!val.trim()) {
@@ -325,11 +481,13 @@ Return valid JSON with exactly five fields:
 
   function handleClear() {
     if (autoTimerRef.current) clearTimeout(autoTimerRef.current);
+    stopActiveAudio();
     requestSeqRef.current++;
     setLoading(false);
     setInputText("");
     setConvertedText("");
     setPhonetic("");
+    setAtticSpeechScript("");
     setTranslation("");
     setParsing("");
   }
@@ -352,14 +510,14 @@ Return valid JSON with exactly five fields:
     if (activeId && entries.some((e) => e.id === activeId)) {
       updatedList = entries.map((e) =>
         e.id === activeId
-          ? { ...e, inputText: cleanIn, convertedText, phonetic, translation, parsing, updatedAt: now }
+          ? { ...e, inputText: cleanIn, convertedText, phonetic, atticSpeechScript, translation, parsing, updatedAt: now }
           : e
       );
       toast("Updated entry");
     } else {
       const id = "entry-" + Date.now();
       updatedList = [
-        { id, inputText: cleanIn, convertedText, phonetic, translation, parsing, updatedAt: now },
+        { id, inputText: cleanIn, convertedText, phonetic, atticSpeechScript, translation, parsing, updatedAt: now },
         ...entries
       ];
       setActiveId(id);
@@ -373,10 +531,12 @@ Return valid JSON with exactly five fields:
 
   function handleLoad(entry) {
     if (autoTimerRef.current) clearTimeout(autoTimerRef.current);
+    stopActiveAudio();
     setActiveId(entry.id);
     setInputText(entry.inputText || "");
     setConvertedText(entry.convertedText || "");
     setPhonetic(entry.phonetic || "");
+    setAtticSpeechScript(entry.atticSpeechScript || "");
     setTranslation(entry.translation || "");
     setParsing(entry.parsing || "");
     setDrawerOpen(false);
@@ -385,6 +545,7 @@ Return valid JSON with exactly five fields:
 
   function handleDelete(id, e) {
     e.stopPropagation();
+    stopActiveAudio();
     const updatedList = entries.filter((item) => item.id !== id);
     setEntries(updatedList);
     if (activeId === id) setActiveId(null);
@@ -784,8 +945,10 @@ Return valid JSON with exactly five fields:
           <div
             style={{
               display: "flex",
+              flexWrap: "wrap",
               justifyContent: "space-between",
               alignItems: "center",
+              gap: 8,
               marginBottom: 8
             }}
           >
@@ -810,6 +973,24 @@ Return valid JSON with exactly five fields:
                 }}
               >
                 {loading ? "Analyzing..." : "Translate & Parse"}
+              </button>
+              <button
+                type="button"
+                disabled={!hasText || audioState === "loading"}
+                onClick={handleListen}
+                style={{
+                  padding: "4px 10px",
+                  borderRadius: 8,
+                  border: "1px solid " + pal.line,
+                  backgroundColor: pal.sub,
+                  color: pal.fg,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: !hasText || audioState === "loading" ? "not-allowed" : "pointer",
+                  opacity: !hasText ? 0.55 : 1
+                }}
+              >
+                {audioState === "loading" ? "Loading..." : audioState === "playing" ? "Stop" : "Listen"}
               </button>
               <button
                 type="button"
