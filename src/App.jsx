@@ -288,7 +288,12 @@ Return valid JSON with exactly seven fields:
         ? `An array of concise word-by-word morphological gloss strings (one string per word in order, NO markdown tables). Each word string must follow: "• [Greek form] — [part of speech], [gender/case/number or tense/voice/mood/person/number] of [dictionary lemma] (\\"[contextual gloss]\\")" or for uninflected words: "• [Greek form] — [part of speech] (\\"[gloss]\\")".`
         : `An empty array [] because the input exceeds 35 words.`
     }
-- "source": Identify the classical author, work, and book/chapter/line or Stephanus citation if the passage comes from a known Ancient Greek text (e.g., "Xenophon, Anabasis 1.1.1" or "Plato, Apology 21d"). If the input is a general exercise sentence, an invented phrase, or cannot be confidently identified, output the exact string: "Unknown/Common/Unattributed".`;
+- "source": Identify the origin using standard classical citation formats:
+  1. Literary works: Author, title, and book/chapter/line or Stephanus citation (e.g., "Xenophon, Anabasis 1.1.1" or "Plato, Apology 21d").
+  2. Fragments & Presocratics: Author/compiler and standard fragment numbering (e.g., "Sappho, fr. 31 Voigt" or "Heraclitus, DK 22 B 91").
+  3. Inscriptions, Papyri & Monuments: Standard corpus ID (IG, SEG, P.Oxy.) and/or monument/provenance (e.g., "IG I³ 503" or "Delphic Maxims").
+  4. Classical Proverbs & Apophthegms: Standard attribution or witness (e.g., "Plutarch, Apophthegmata Laconica 225d").
+  5. If the input is a textbook exercise, an invented phrase, or cannot be confidently identified, output the exact string: "Unknown/Common/Unattributed".`;
 
     try {
       const response = await fetch(
@@ -781,6 +786,7 @@ Return valid JSON with exactly seven fields:
                 placeholder="Paste AIzaSy... key from 1Password"
                 style={{
                   width: "100%",
+                  boxSizing: "border-box",
                   border: "1px solid " + pal.line,
                   borderRadius: 8,
                   padding: "7px 10px",
@@ -808,6 +814,7 @@ Return valid JSON with exactly seven fields:
                   placeholder="https://script.google.com/macros/s/.../exec"
                   style={{
                     width: "100%",
+                    boxSizing: "border-box",
                     border: "1px solid " + pal.line,
                     borderRadius: 8,
                     padding: "7px 10px",
@@ -833,6 +840,7 @@ Return valid JSON with exactly seven fields:
                   placeholder="Passphrase"
                   style={{
                     width: "100%",
+                    boxSizing: "border-box",
                     border: "1px solid " + pal.line,
                     borderRadius: 8,
                     padding: "7px 10px",
@@ -1278,6 +1286,7 @@ Return valid JSON with exactly seven fields:
             placeholder="Unknown/Common/Unattributed"
             style={{
               width: "100%",
+              boxSizing: "border-box",
               border: "1px solid " + pal.line,
               borderRadius: 8,
               padding: "8px 10px",
