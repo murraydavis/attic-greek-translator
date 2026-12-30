@@ -19,6 +19,7 @@ const INITIAL_ENTRIES = [
     translation: "Know thyself and nothing in excess.",
     parsing:
       '• Γνῶθι — verb, 2nd sg. aorist active imperative of γιγνώσκω ("know!")\n• σεαυτόν — reflexive pronoun, masc. acc. sg. of σεαυτοῦ ("yourself")\n• καί — coordinating conjunction ("and")\n• μηδέν — adverbial acc. neut. sg. of μηδείς ("nothing, not at all")\n• ἄγαν — adverb ("in excess, too much")',
+    source: "Delphic Maxims (Temple of Apollo at Delphi)",
     updatedAt: "2026-12-29T12:00:00.000Z"
   }
 ];
@@ -142,6 +143,7 @@ export default function App() {
   const [atticSpeechScript, setAtticSpeechScript] = useState(INITIAL_ENTRIES[0].atticSpeechScript || "");
   const [translation, setTranslation] = useState(INITIAL_ENTRIES[0].translation);
   const [parsing, setParsing] = useState(INITIAL_ENTRIES[0].parsing);
+  const [source, setSource] = useState(INITIAL_ENTRIES[0].source || "");
 
   const [loading, setLoading] = useState(false);
   const [audioState, setAudioState] = useState("idle"); // "idle" | "loading" | "playing"
@@ -253,6 +255,7 @@ export default function App() {
       setAtticSpeechScript("");
       setTranslation("");
       setParsing("");
+      setSource("");
       return null;
     }
 
@@ -274,7 +277,7 @@ export default function App() {
     const systemPrompt = `You are an expert Classical Attic Greek philologist and translator.
 The user will provide EITHER Latinized/transliterated Ancient Greek OR Ancient Greek script (polytonic or monotonic).
 
-Return valid JSON with exactly six fields:
+Return valid JSON with exactly seven fields:
 - "latinizedGreek": Standard scholarly Latinized transliteration of the Attic Greek with macrons on long vowels (ē, ō, ā, ī, ū), acute/grave/circumflex accents, diaereses, and rough breathing marked with "h".
 - "atticGreek": Accurate polytonic Attic Greek with full proper breathing marks, accents (acute, grave, circumflex), iota subscripts, and Greek punctuation (; for question mark, · for raised dot).
 - "phonetic": Clear English phonetic pronunciation guide using " | " between words, hyphens between syllables, and ALL-CAPS for the stressed syllable (e.g., "GNOH-thee | seh-ow-TON | kai | may-DEN | AH-gahn."). Use classical Attic pronunciation conventions.
@@ -284,7 +287,8 @@ Return valid JSON with exactly six fields:
       shouldParse
         ? `An array of concise word-by-word morphological gloss strings (one string per word in order, NO markdown tables). Each word string must follow: "• [Greek form] — [part of speech], [gender/case/number or tense/voice/mood/person/number] of [dictionary lemma] (\\"[contextual gloss]\\")" or for uninflected words: "• [Greek form] — [part of speech] (\\"[gloss]\\")".`
         : `An empty array [] because the input exceeds 35 words.`
-    }`;
+    }
+- "source": Identify the classical author, work, and book/chapter/line or Stephanus citation if the passage comes from a known Ancient Greek text (e.g., "Xenophon, Anabasis 1.1.1" or "Plato, Apology 21d"). If the input is a general exercise sentence, an invented phrase, or cannot be confidently identified, output the exact string: "Unknown/Common/Unattributed".`;
 
     try {
       const response = await fetch(
@@ -313,9 +317,18 @@ Return valid JSON with exactly six fields:
                   phonetic: { type: "STRING" },
                   atticSpeechScript: { type: "STRING" },
                   translation: { type: "STRING" },
-                  parsing: { type: "ARRAY", items: { type: "STRING" } }
+                  parsing: { type: "ARRAY", items: { type: "STRING" } },
+                  source: { type: "STRING" }
                 },
-                required: ["latinizedGreek", "atticGreek", "phonetic", "atticSpeechScript", "translation", "parsing"]
+                required: [
+                  "latinizedGreek",
+                  "atticGreek",
+                  "phonetic",
+                  "atticSpeechScript",
+                  "translation",
+                  "parsing",
+                  "source"
+                ]
               }
             }
           })
@@ -351,6 +364,7 @@ Return valid JSON with exactly six fields:
       setAtticSpeechScript(speechTarget);
       setTranslation(parsed.translation || "");
       setParsing(formatParsingBySentence(parsed.parsing, canonicalGreek));
+      setSource((parsed.source || "").trim() || "Unknown/Common/Unattributed");
       return speechTarget;
     } catch (err) {
       if (seq === requestSeqRef.current) {
@@ -471,6 +485,7 @@ Return valid JSON with exactly six fields:
       setPhonetic("");
       setTranslation("");
       setParsing("");
+      setSource("");
       return;
     }
 
@@ -490,6 +505,7 @@ Return valid JSON with exactly six fields:
     setAtticSpeechScript("");
     setTranslation("");
     setParsing("");
+    setSource("");
   }
 
   function handleNew() {
@@ -505,19 +521,40 @@ Return valid JSON with exactly six fields:
       return;
     }
     const now = new Date().toISOString();
+    const cleanSource = source.trim() || "Unknown/Common/Unattributed";
     let updatedList;
 
     if (activeId && entries.some((e) => e.id === activeId)) {
       updatedList = entries.map((e) =>
         e.id === activeId
-          ? { ...e, inputText: cleanIn, convertedText, phonetic, atticSpeechScript, translation, parsing, updatedAt: now }
+          ? {
+              ...e,
+              inputText: cleanIn,
+              convertedText,
+              phonetic,
+              atticSpeechScript,
+              translation,
+              parsing,
+              source: cleanSource,
+              updatedAt: now
+            }
           : e
       );
       toast("Updated entry");
     } else {
       const id = "entry-" + Date.now();
       updatedList = [
-        { id, inputText: cleanIn, convertedText, phonetic, atticSpeechScript, translation, parsing, updatedAt: now },
+        {
+          id,
+          inputText: cleanIn,
+          convertedText,
+          phonetic,
+          atticSpeechScript,
+          translation,
+          parsing,
+          source: cleanSource,
+          updatedAt: now
+        },
         ...entries
       ];
       setActiveId(id);
@@ -539,6 +576,7 @@ Return valid JSON with exactly six fields:
     setAtticSpeechScript(entry.atticSpeechScript || "");
     setTranslation(entry.translation || "");
     setParsing(entry.parsing || "");
+    setSource(entry.source || "Unknown/Common/Unattributed");
     setDrawerOpen(false);
     toast("Loaded entry");
   }
@@ -733,7 +771,7 @@ Return valid JSON with exactly six fields:
                 htmlFor="gemini-key"
                 style={{ display: "block", fontSize: 11, fontWeight: 700, color: pal.mut, marginBottom: 4 }}
               >
-                GEMINI API KEY (SHARED ACROSS BOTH APPS ON THIS DEVICE)
+                GEMINI API KEY (SHARED ACROSS APPS ON THIS DEVICE)
               </label>
               <input
                 id="gemini-key"
@@ -1145,7 +1183,8 @@ Return valid JSON with exactly six fields:
             backgroundColor: pal.card,
             border: "1px solid " + pal.line,
             borderRadius: 16,
-            padding: 16
+            padding: 16,
+            marginBottom: 14
           }}
         >
           <div
@@ -1192,6 +1231,62 @@ Return valid JSON with exactly six fields:
               </span>
             )}
           </div>
+        </section>
+
+        {/* 6. Source (Editable) */}
+        <section
+          style={{
+            backgroundColor: pal.card,
+            border: "1px solid " + pal.line,
+            borderRadius: 16,
+            padding: 16
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              marginBottom: 8
+            }}
+          >
+            <label htmlFor="source-field" style={{ fontSize: 12, fontWeight: 700, color: pal.mut }}>
+              SOURCE
+            </label>
+            <button
+              type="button"
+              onClick={() => handleCopy(source, "source")}
+              style={{
+                padding: "4px 10px",
+                borderRadius: 8,
+                border: "1px solid " + pal.line,
+                backgroundColor: pal.sub,
+                color: pal.fg,
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: "pointer"
+              }}
+            >
+              {copiedField === "source" ? "Copied!" : "Copy"}
+            </button>
+          </div>
+          <input
+            id="source-field"
+            type="text"
+            value={source}
+            onChange={(e) => setSource(e.target.value)}
+            placeholder="Unknown/Common/Unattributed"
+            style={{
+              width: "100%",
+              border: "1px solid " + pal.line,
+              borderRadius: 8,
+              padding: "8px 10px",
+              fontSize: 15,
+              backgroundColor: pal.sub,
+              color: pal.fg,
+              outline: "none"
+            }}
+          />
         </section>
 
         {/* Saved Entries Drawer */}
@@ -1299,6 +1394,11 @@ Return valid JSON with exactly six fields:
                     )}
                     {entry.translation && (
                       <div style={{ marginTop: 4, fontSize: 13, color: pal.mut }}>{entry.translation}</div>
+                    )}
+                    {entry.source && (
+                      <div style={{ marginTop: 4, fontSize: 12, color: pal.mut }}>
+                        Source: {entry.source}
+                      </div>
                     )}
                   </div>
                 ))}
